@@ -214,6 +214,14 @@ func (s *Server) spaHandler() http.Handler {
 		})
 	}
 
+	// The committed web/dist/.keep lets Go build and test without the
+	// frontend; a binary built that way has no UI to serve.
+	if _, err := fs.Stat(staticFS, "index.html"); err != nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "UI assets are not built into this binary; run `make build`", http.StatusServiceUnavailable)
+		})
+	}
+
 	fileServer := http.FileServer(http.FS(staticFS))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
