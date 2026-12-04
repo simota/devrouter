@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -529,7 +530,7 @@ func runUI(args []string) int {
 		errCh <- server.Start()
 	}()
 
-	url := "http://localhost" + *addr
+	url := uiURL(*addr)
 	fmt.Printf("devrouter UI: %s\n", url)
 
 	if !*noOpen {
@@ -555,6 +556,19 @@ func runUI(args []string) int {
 	}
 
 	return 0
+}
+
+// uiURL is the browser URL for a listen address such as ":19847",
+// "127.0.0.1:19847" or "0.0.0.0:19847".
+func uiURL(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "http://" + addr
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 func runHistory(args []string) int {

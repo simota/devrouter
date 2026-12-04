@@ -92,3 +92,18 @@ func TestParseExecArgs(t *testing.T) {
 		})
 	}
 }
+
+func TestUIURL(t *testing.T) {
+	tests := map[string]string{
+		":19847":          "http://localhost:19847",
+		"0.0.0.0:19847":   "http://localhost:19847",
+		"127.0.0.1:19911": "http://127.0.0.1:19911",
+		"[::1]:19847":     "http://[::1]:19847",
+		"devbox:8080":     "http://devbox:8080",
+	}
+	for addr, want := range tests {
+		if got := uiURL(addr); got != want {
+			t.Errorf("uiURL(%q) = %q, want %q", addr, got, want)
+		}
+	}
+}
