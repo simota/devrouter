@@ -7,7 +7,9 @@
   let checking = true;
   let notificationsEnabled = false;
   let notificationPermission: NotificationPermission = 'default';
-  let showNotificationMenu = false;
+  // Notifications are shown only when the stored preference is on and the
+  // browser has granted permission.
+  $: notificationsActive = notificationsEnabled && notificationPermission === 'granted';
 
   onMount(() => {
     checkHealth();
@@ -29,24 +31,18 @@
   }
 
   async function toggleNotifications() {
+    if (notificationPermission === 'denied') return;
+    // Before permission is granted the click asks for it, and granting it
+    // turns notifications on; afterwards the click switches the preference.
+    const enable = notificationPermission === 'default' ? true : !notificationsActive;
     if (notificationPermission === 'default') {
       notificationPermission = await notifications.requestPermission();
+      if (notificationPermission !== 'granted') return;
     }
-    if (notificationPermission === 'granted') {
-      notificationsEnabled = !notificationsEnabled;
-      notifications.setEnabled(notificationsEnabled);
-    }
-  }
-
-  function handleClickOutside(event: MouseEvent) {
-    const target = event.target as HTMLElement;
-    if (!target.closest('.notification-control')) {
-      showNotificationMenu = false;
-    }
+    notificationsEnabled = enable;
+    notifications.setEnabled(enable);
   }
 </script>
-
-<svelte:window on:click={handleClickOutside} />
 
 <header class="header">
   <div class="logo">
@@ -69,11 +65,11 @@
     <div class="notification-control">
       <button
         class="notification-btn"
-        class:enabled={notificationsEnabled && notificationPermission === 'granted'}
+        class:enabled={notificationsActive}
         class:blocked={notificationPermission === 'denied'}
         on:click|stopPropagation={toggleNotifications}
-        title={notificationPermission === 'denied' ? 'Notifications blocked' : notificationsEnabled ? 'Notifications enabled' : 'Enable notifications'}
-        aria-label={notificationPermission === 'denied' ? 'Notifications blocked' : notificationsEnabled ? 'Disable notifications' : 'Enable notifications'}
+        title={notificationPermission === 'denied' ? 'Notifications blocked' : notificationsActive ? 'Notifications enabled' : 'Enable notifications'}
+        aria-label={notificationPermission === 'denied' ? 'Notifications blocked' : notificationsActive ? 'Disable notifications' : 'Enable notifications'}
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/>

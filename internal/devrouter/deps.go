@@ -3,18 +3,22 @@ package devrouter
 import (
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
-// ServiceDependency represents a dependency relationship between services
+// ServiceDependency is an edge between two Compose services, named by their
+// Compose service keys.
 type ServiceDependency struct {
-	From    string `json:"from"`    // Service that depends on another
-	To      string `json:"to"`      // Service being depended on
-	EnvVar  string `json:"envVar"`  // Environment variable that defines the dependency
-	URL     string `json:"url"`     // The URL or value in the env var
-	Type    string `json:"type"`    // Type of dependency: "url", "hostname", "env_ref"
+	From string `json:"from"` // Service that depends on another
+	To   string `json:"to"`   // Service being depended on
+	// EnvVar and URL are set for "url" and "hostname" edges only: the
+	// environment variable and its value that reference To.
+	EnvVar string `json:"envVar,omitempty"`
+	URL    string `json:"url,omitempty"`
+	Type   string `json:"type"` // "depends_on", "link", "url" or "hostname"
 }
 
 // DependencyNode represents a node in the dependency graph
@@ -24,7 +28,8 @@ type DependencyNode struct {
 	Dependents   []string `json:"dependents"`   // Services that depend on this node
 }
 
-// StackDependenciesResponse represents the dependency graph for a stack
+// StackDependenciesResponse represents the dependency graph for a stack.
+// Nodes and ServiceNames are sorted by name; the lists are never null.
 type StackDependenciesResponse struct {
 	StackID      string              `json:"stackId"`
 	Nodes        []DependencyNode    `json:"nodes"`
@@ -66,8 +71,9 @@ func AnalyzeDependencies(composePath string) (*StackDependenciesResponse, error)
 		serviceNames = append(serviceNames, name)
 		serviceSet[name] = true
 	}
+	sort.Strings(serviceNames)
 
-	var edges []ServiceDependency
+	edges := []ServiceDependency{}
 	nodeDeps := make(map[string][]string)
 	nodeRefs := make(map[string][]string)
 
@@ -77,7 +83,8 @@ func AnalyzeDependencies(composePath string) (*StackDependenciesResponse, error)
 		nodeRefs[name] = []string{}
 	}
 
-	for serviceName, svc := range compose.Services {
+	for _, serviceName := range serviceNames {
+		svc := compose.Services[serviceName]
 		// Check depends_on
 		deps := parseDependsOn(svc.DependsOn)
 		for _, dep := range deps {
@@ -109,8 +116,14 @@ func AnalyzeDependencies(composePath string) (*StackDependenciesResponse, error)
 		}
 
 		// Check environment variables for service references
-		envMap := parseEnvField(svc.Environment)
-		for envName, envValue := range envMap {
+		envMap := parseComposeEnvironment(svc.Environment)
+		envNames := make([]string, 0, len(envMap))
+		for envName := range envMap {
+			envNames = append(envNames, envName)
+		}
+		sort.Strings(envNames)
+		for _, envName := range envNames {
+			envValue := envMap[envName]
 			// Look for URL patterns that might reference other services
 			matches := serviceURLPattern.FindAllStringSubmatch(envValue, -1)
 			for _, match := range matches {
@@ -149,7 +162,7 @@ func AnalyzeDependencies(composePath string) (*StackDependenciesResponse, error)
 
 	// Build nodes
 	nodes := make([]DependencyNode, 0, len(compose.Services))
-	for name := range compose.Services {
+	for _, name := range serviceNames {
 		nodes = append(nodes, DependencyNode{
 			Name:         name,
 			Dependencies: nodeDeps[name],
@@ -192,14 +205,12 @@ func parseDependsOn(dependsOn interface{}) []string {
 	return result
 }
 
-// isServiceRefEnvVar checks if an environment variable name typically contains a service reference
+// isServiceRefEnvVar reports whether an environment variable name typically
+// holds a bare hostname (DB_HOST, REDIS_HOSTNAME, API_SERVER, ...).
 func isServiceRefEnvVar(name string) bool {
 	name = strings.ToUpper(name)
-	patterns := []string{
-		"_HOST", "_HOSTNAME", "_SERVER", "_SERVICE",
-		"DATABASE_HOST", "DB_HOST", "REDIS_HOST", "CACHE_HOST",
-		"API_HOST", "BACKEND_HOST", "FRONTEND_HOST",
-	}
+	// "_HOST" also covers "_HOSTNAME".
+	patterns := []string{"_HOST", "_SERVER", "_SERVICE"}
 	for _, pattern := range patterns {
 		if strings.Contains(name, pattern) {
 			return true

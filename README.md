@@ -43,7 +43,7 @@ devrouter down /path/to/your/monorepo
 ### Build Requirements (for building from source)
 
 - Go 1.20+
-- Node.js 18+
+- Node.js 20+ (the frontend tests use Vitest 4; CI uses Node.js 22)
 - pnpm (`npm install -g pnpm`)
 
 ## Installation
@@ -97,9 +97,14 @@ Ensure `/usr/local/bin` or `$GOPATH/bin` is in your `PATH`.
 | `devrouter init [path]` | Generate `devrouter.yaml` from existing config |
 | `devrouter exec <stack>/<service> [--] <cmd>` | Execute command in a service container |
 | `devrouter doctor [path]` | Diagnose configuration issues |
-| `devrouter daemon up` | Start the global Traefik proxy |
+| `devrouter daemon up [--config <path>]` | Start the global Traefik proxy |
 | `devrouter daemon down` | Stop the global Traefik proxy |
-| `devrouter ui [--addr :19847]` | Launch the Web UI |
+| `devrouter ui [--addr :19847] [--no-open]` | Launch the Web UI |
+| `devrouter history <stack> [--stats [--range 1h\|6h\|24h] \| --insights]` | Show the last 24 hours of events, stats history, or today's (UTC) insights |
+
+For `up`, `doctor` and `init`, `[path]` is the repository directory (default:
+the current directory); a file path means the directory that contains it.
+`<stack>` accepts a stack name or ID. Run `devrouter help` for every option.
 
 ## Web UI
 
@@ -107,10 +112,11 @@ Launch with `devrouter ui` to access a browser-based management interface:
 
 - **Stack Management** - View, restart, and stop running stacks
 - **Real-time Logs** - WebSocket-powered log streaming with level filtering (ERROR/WARN/INFO/DEBUG)
+- **Service Status** - HTTP health checks plus the Docker container state (for example `Exited` for a stopped container, `Not Found` when the service has no container)
 - **Resource Monitoring** - CPU/memory usage with sparkline graphs
 - **Dependency Graph** - SVG visualization of service dependencies
 - **File Watcher** - Auto-restart on file changes with pattern matching
-- **Service Templates** - Quick-add PostgreSQL, Redis, MongoDB, and more
+- **Service Templates** - Copy a ready-made Compose snippet for PostgreSQL, Redis, MongoDB, and more into your stack's Compose file, then run `devrouter up`
 - **Desktop Notifications** - Browser notifications for service status changes
 
 Log streams close when the underlying Docker log command ends. Failures reading
@@ -437,10 +443,12 @@ WebSocket connections, so they do not require a Docker daemon.
 ### Changing configuration behavior
 
 `LoadConfig` (`internal/devrouter/config.go`) is the only code that interprets
-`devrouter.yaml`: it resolves relative paths and validates sections, and every
-command and the Web UI consume its result. `Up` and `Doctor` then run the same
-steps (`NormalizeTLSConfig`, `resolveStackComposePath`, `loadStackSpec`), so a
-rule added there is enforced by `up` and reported by `doctor` alike. Restarts
+`devrouter.yaml`: it resolves relative paths, applies defaults and validates
+sections, and every command and the Web UI consume its result. `Up` and `Doctor`
+then run the same steps (`resolveRepoDir`, `NormalizeTLSConfig`,
+`resolveStackComposePath`, `loadStackSpec`), so a rule added there is enforced by
+`up` and reported by `doctor` alike. `devrouter init` and the Web UI's init
+preview generate `devrouter.yaml` through the same `buildInitConfigFile`. Restarts
 from the UI and the file watcher both go through `Restart` (`ops.go`). Tests that
 need Docker use the fake executable in `registry_concurrency_test.go`.
 

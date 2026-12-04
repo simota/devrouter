@@ -28,6 +28,8 @@ func CheckDocker() error {
 	return nil
 }
 
+// NetworkExists reports whether a Docker network exists. Failures other than
+// "not found" are returned as errors.
 func NetworkExists(name string) (bool, error) {
 	cmd := exec.Command("docker", "network", "inspect", name)
 	var stderr bytes.Buffer
@@ -46,12 +48,11 @@ func NetworkExists(name string) (bool, error) {
 	return true, nil
 }
 
+// EnsureNetwork creates the shared devrouter network unless it exists.
 func EnsureNetwork() error {
-	inspect := exec.Command("docker", "network", "inspect", DevrouterNetwork)
-	inspect.Stdout = io.Discard
-	inspect.Stderr = io.Discard
-	if err := inspect.Run(); err == nil {
-		return nil
+	exists, err := NetworkExists(DevrouterNetwork)
+	if err != nil || exists {
+		return err
 	}
 	return RunDocker("network", "create", DevrouterNetwork)
 }
@@ -95,7 +96,7 @@ func ComposeLogs(composePath string, follow bool, service string) error {
 	return RunDocker(args...)
 }
 
-// ContainerInfo represents a single entry from docker compose ps --format json
+// ContainerInfo is one entry of `docker compose ps -a --format json`.
 type ContainerInfo struct {
 	Name    string `json:"Name"`
 	Service string `json:"Service"`
@@ -112,7 +113,8 @@ var (
 	psCacheMu sync.Mutex
 )
 
-// GetComposeContainers returns detailed information about containers in the stack
+// GetComposeContainers returns every container of the stack, stopped ones
+// included. Results are cached for two seconds per Compose file.
 func GetComposeContainers(composePath string) ([]ContainerInfo, error) {
 	return getComposeContainersContext(context.Background(), composePath)
 }
@@ -146,8 +148,9 @@ func getComposeContainersContext(ctx context.Context, composePath string) ([]Con
 // readComposeContainersContext bypasses the polling cache. Persisted registry
 // updates must observe Docker after taking their registry snapshot.
 func readComposeContainersContext(ctx context.Context, composePath string) ([]ContainerInfo, error) {
-	// Optimized: Use DockerOutputBytes to avoid string allocation
-	output, err := dockerOutputBytesContext(ctx, "compose", "-f", composePath, "ps", "--format", "json")
+	// -a lists stopped containers too, so a stopped service reports "exited"
+	// instead of looking as if it had no container.
+	output, err := dockerOutputBytesContext(ctx, "compose", "-f", composePath, "ps", "-a", "--format", "json")
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +158,6 @@ func readComposeContainersContext(ctx context.Context, composePath string) ([]Co
 	var containers []ContainerInfo
 	if len(bytes.TrimSpace(output)) > 0 {
 		// docker compose ps --format json outputs one JSON object per line
-		// Optimized: Use bytes.Split to avoid creating many string copies
 		lines := bytes.Split(bytes.TrimSpace(output), []byte("\n"))
 		for _, line := range lines {
 			line = bytes.TrimSpace(line)
@@ -174,7 +176,19 @@ func readComposeContainersContext(ctx context.Context, composePath string) ([]Co
 	return containers, nil
 }
 
-// ComposePs returns a map of service name to container state (running/exited/stopped/not_found)
+// Container states as reported to the UI. Other values are Docker's own
+// lowercase container states ("exited", "created", "paused", "restarting",
+// "dead", "removing").
+const (
+	ContainerStateRunning = "running"
+	// ContainerStateUnknown is used when Docker reports a container without a state.
+	ContainerStateUnknown = "unknown"
+	// ContainerStateNotFound means the service has no container at all.
+	ContainerStateNotFound = "not_found"
+)
+
+// ComposePs maps each Compose service that has a container to its container
+// state (see ContainerStateRunning). Services without a container are absent.
 func ComposePs(composePath string) (map[string]string, error) {
 	return composePsContext(context.Background(), composePath)
 }
@@ -198,15 +212,28 @@ func composePsFresh(composePath string) (map[string]string, error) {
 func composeContainerStates(containers []ContainerInfo) map[string]string {
 	result := make(map[string]string)
 	for _, entry := range containers {
-		// Normalize state to: running, stopped, exited
 		state := strings.ToLower(entry.State)
 		if state == "" {
-			state = "unknown"
+			state = ContainerStateUnknown
+		}
+		// A service with several containers is running if any of them is.
+		if result[entry.Service] == ContainerStateRunning {
+			continue
 		}
 		result[entry.Service] = state
 	}
 
 	return result
+}
+
+// anyContainerRunning reports whether a ComposePs result has a running service.
+func anyContainerRunning(states map[string]string) bool {
+	for _, state := range states {
+		if state == ContainerStateRunning {
+			return true
+		}
+	}
+	return false
 }
 
 func ComposeExec(composePath string, service string, command []string, opts ExecOptions) error {

@@ -28,7 +28,7 @@ type LogsOptions struct {
 }
 
 func Up(repoPath string, opts UpOptions) (StackRecord, []string, error) {
-	repoPath, err := filepath.Abs(repoPath)
+	repoPath, err := resolveRepoDir(repoPath)
 	if err != nil {
 		return StackRecord{}, nil, err
 	}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatBytes } from '../lib/format';
   import { onMount, onDestroy, createEventDispatcher } from 'svelte';
   import type { ContainerStats, StackStatsResponse } from '../api/types';
   import { createStatsWebSocket } from '../api/client';
@@ -17,16 +18,12 @@
   let alertedServices: Set<string> = new Set(); // Track services already alerted
 
   const MAX_HISTORY = 30; // 30 data points (1 minute at 2s intervals)
-  const CPU_THRESHOLD = 90;
-  const MEM_THRESHOLD = 90;
-
-  function formatBytes(bytes: number): string {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-  }
+  // Percent thresholds shared by CPU and memory. Docker's CPU percent can
+  // exceed 100 on multi-core hosts.
+  const ELEVATED_PERCENT = 50; // shown orange
+  const HIGH_PERCENT = 80; // shown red
+  const ALERT_PERCENT = 90; // desktop notification
+  const ALERT_RESET_PERCENT = ALERT_PERCENT - 10; // re-arms the notification
 
   function formatPercent(val: number): string {
     return val.toFixed(1) + '%';
@@ -59,19 +56,19 @@
 
           // Check for high CPU usage
           const cpuKey = `cpu:${container.service}`;
-          if (container.cpuPercent >= CPU_THRESHOLD && !alertedServices.has(cpuKey)) {
+          if (container.cpuPercent >= ALERT_PERCENT && !alertedServices.has(cpuKey)) {
             notifyHighResourceUsage(stackName || stackId, container.service, 'cpu', container.cpuPercent);
             alertedServices.add(cpuKey);
-          } else if (container.cpuPercent < CPU_THRESHOLD - 10) {
+          } else if (container.cpuPercent < ALERT_RESET_PERCENT) {
             alertedServices.delete(cpuKey);
           }
 
           // Check for high memory usage
           const memKey = `mem:${container.service}`;
-          if (container.memPercent >= MEM_THRESHOLD && !alertedServices.has(memKey)) {
+          if (container.memPercent >= ALERT_PERCENT && !alertedServices.has(memKey)) {
             notifyHighResourceUsage(stackName || stackId, container.service, 'memory', container.memPercent);
             alertedServices.add(memKey);
-          } else if (container.memPercent < MEM_THRESHOLD - 10) {
+          } else if (container.memPercent < ALERT_RESET_PERCENT) {
             alertedServices.delete(memKey);
           }
         }
@@ -109,17 +106,14 @@
     return `M${points.join(' L')}`;
   }
 
-  function getCpuColor(percent: number): string {
-    if (percent > 80) return 'var(--accent-red)';
-    if (percent > 50) return 'var(--accent-orange)';
-    return 'var(--accent-cyan)';
+  function usageColor(percent: number, normal: string): string {
+    if (percent > HIGH_PERCENT) return 'var(--accent-red)';
+    if (percent > ELEVATED_PERCENT) return 'var(--accent-orange)';
+    return normal;
   }
 
-  function getMemColor(percent: number): string {
-    if (percent > 80) return 'var(--accent-red)';
-    if (percent > 50) return 'var(--accent-orange)';
-    return 'var(--accent-green)';
-  }
+  const getCpuColor = (percent: number) => usageColor(percent, 'var(--accent-cyan)');
+  const getMemColor = (percent: number) => usageColor(percent, 'var(--accent-green)');
 
   onMount(() => {
     connect();

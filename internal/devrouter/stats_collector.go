@@ -14,10 +14,10 @@ const (
 
 // StatsCollector collects and persists stats for all active stacks
 type StatsCollector struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
-	mu     sync.Mutex
+	ctx     context.Context
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+	mu      sync.Mutex
 	running bool
 }
 

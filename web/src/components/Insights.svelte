@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatBytes } from '../lib/format';
   import { onMount, createEventDispatcher } from 'svelte';
   import type { StackInsights } from '../api/types';
   import { getStackInsights } from '../api/client';
@@ -10,14 +11,6 @@
   let insights: StackInsights | null = null;
   let loading = true;
   let error: string | null = null;
-
-  function formatBytes(bytes: number): string {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-  }
 
   function formatUptime(seconds: number): string {
     if (seconds < 60) return `${seconds}s`;
@@ -68,6 +61,7 @@
         <line x1="12" y1="22.08" x2="12" y2="12"/>
       </svg>
       <h3>Stack Insights</h3>
+      <span class="metric-sub" title="Computed from today's events and stats, since 00:00 UTC">Today (UTC)</span>
     </div>
     <button class="close-btn" on:click={() => dispatch('close')} aria-label="Close insights panel">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -103,7 +97,8 @@
           </div>
           <div class="metric-info">
             <span class="metric-label">Uptime</span>
-            <span class="metric-value">{formatUptime(insights.uptimeSeconds)}</span>
+            <!-- The server reports uptime only when the stack was started today (UTC). -->
+            <span class="metric-value">{insights.uptime ? formatUptime(insights.uptimeSeconds) : '—'}</span>
           </div>
         </div>
 
@@ -180,7 +175,7 @@
       {/if}
 
       <div class="computed-at">
-        Last computed: {new Date(insights.computedAt).toLocaleString('ja-JP')}
+        Last computed: {new Date(insights.computedAt).toLocaleString('en-US')}
       </div>
     {:else}
       <div class="empty">

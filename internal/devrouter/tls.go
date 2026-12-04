@@ -87,11 +87,13 @@ func WriteTraefikTLSConfig(path string) error {
 	return os.WriteFile(path, payload, 0o644)
 }
 
+// isHomeRelative reports whether expandUserPath expands path.
+func isHomeRelative(path string) bool {
+	return path == "~" || strings.HasPrefix(path, "~/")
+}
+
 func expandUserPath(path string) (string, error) {
-	if path == "" {
-		return "", nil
-	}
-	if path == "~" || strings.HasPrefix(path, "~/") {
+	if isHomeRelative(path) {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err

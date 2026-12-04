@@ -23,9 +23,10 @@ const defaultTraefikRouterEntryLabel = "traefik.http.routers.%s.entrypoints=%s"
 const defaultTraefikEnableLabel = "traefik.enable=true"
 const defaultTraefikNetworkLabel = "traefik.docker.network=" + DevrouterNetwork
 
-// ComposeFile is a minimal docker-compose schema for MVP.
+// ComposeFile is the subset of the Compose file format that devrouter
+// generates for stacks and for the Traefik daemon. It has no top-level
+// version: Docker Compose v2 ignores it and warns that it is obsolete.
 type ComposeFile struct {
-	Version  string                    `yaml:"version,omitempty"`
 	Services map[string]ComposeService `yaml:"services"`
 	Networks map[string]ComposeNetwork `yaml:"networks"`
 }
@@ -75,7 +76,6 @@ func WriteCompose(stack StackSpec, tls TLSConfig) (string, error) {
 	}
 
 	compose := ComposeFile{
-		Version:  "3.9",
 		Services: services,
 		Networks: map[string]ComposeNetwork{
 			DevrouterNetwork: {External: true},
@@ -104,24 +104,12 @@ func buildCommand(command string) []string {
 }
 
 // buildTraefikLabels generates Traefik labels for a service.
-// It creates labels for the main port and any extra ports defined in ExtraPorts.
 func buildTraefikLabels(svc ServiceSpec, entrypoint string, tlsEnabled bool) []string {
 	labels := []string{
 		defaultTraefikEnableLabel,
 		defaultTraefikNetworkLabel,
 	}
-
-	// Main port labels
-	labels = append(labels, buildRouterLabels(svc.ComposeService, svc.Host, svc.Port, entrypoint, tlsEnabled)...)
-
-	// Extra ports labels (e.g., for MinIO console on port 9001)
-	for _, ep := range svc.ExtraPorts {
-		routerName := svc.ComposeService + "-" + ep.Suffix
-		host := buildHostWithSuffix(svc.Host, ep.Suffix)
-		labels = append(labels, buildRouterLabels(routerName, host, ep.Port, entrypoint, tlsEnabled)...)
-	}
-
-	return labels
+	return append(labels, buildRouterLabels(svc.ComposeService, svc.Host, svc.Port, entrypoint, tlsEnabled)...)
 }
 
 // buildRouterLabels generates Traefik router and service labels for a single port.
@@ -136,17 +124,4 @@ func buildRouterLabels(routerName, host string, port int, entrypoint string, tls
 		labels = append(labels, fmt.Sprintf("traefik.http.routers.%s.tls=true", routerName))
 	}
 	return labels
-}
-
-// buildHostWithSuffix inserts a suffix before the domain.
-// Example: "stack-minio.localtest.me" + "console" -> "stack-minio-console.localtest.me"
-func buildHostWithSuffix(host, suffix string) string {
-	if suffix == "" {
-		return host
-	}
-	parts := strings.SplitN(host, ".", 2)
-	if len(parts) == 2 {
-		return parts[0] + "-" + suffix + "." + parts[1]
-	}
-	return host + "-" + suffix
 }

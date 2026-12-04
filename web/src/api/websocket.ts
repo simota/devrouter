@@ -1,4 +1,5 @@
 import type { LogMessage } from './types';
+import { apiWebSocketUrl } from './client';
 
 interface LogConnection {
   socket: WebSocket;
@@ -15,8 +16,7 @@ export function connectLogs(
 ): void {
   disconnectLogs();
 
-  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  let url = `${protocol}//${location.host}/api/ws/logs/${encodeURIComponent(stackId)}`;
+  let url = apiWebSocketUrl(`/ws/logs/${encodeURIComponent(stackId)}`);
   if (serviceName) {
     url += `/${encodeURIComponent(serviceName)}`;
   }

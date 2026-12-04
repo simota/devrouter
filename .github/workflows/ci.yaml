@@ -47,7 +47,8 @@ jobs:
         working-directory: web
         run: pnpm install --frozen-lockfile
 
-      # Go embeds these assets, so they must exist before Go tests or vet.
+      # Go also builds without these assets, but then the binary has no UI;
+      # building first makes vet, the tests and the binary cover the embedded UI.
       - name: Build frontend
         working-directory: web
         run: pnpm run build

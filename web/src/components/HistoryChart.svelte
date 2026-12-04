@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { formatBytes } from '../lib/format';
   import { onMount, createEventDispatcher } from 'svelte';
-  import type { StatsEntry } from '../api/types';
+  import { STATS_RANGES, type StatsEntry, type StatsRange } from '../api/types';
   import { getHistoryStats } from '../api/client';
 
   export let stackId: string;
@@ -10,9 +11,9 @@
   let stats: StatsEntry[] = [];
   let loading = true;
   let error: string | null = null;
-  let selectedRange: '1h' | '6h' | '24h' = '1h';
+  let selectedRange: StatsRange = '1h';
   let selectedMetric: 'cpu' | 'mem' = 'cpu';
-  const rangeOptions: ('1h' | '6h' | '24h')[] = ['1h', '6h', '24h'];
+  const rangeOptions = STATS_RANGES;
 
   // Group stats by service
   $: serviceStats = groupByService(stats);
@@ -29,14 +30,7 @@
     return grouped;
   }
 
-  function formatBytes(bytes: number): string {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-  }
-
+  // Plots CPU percent or memory percent (memPct), scaled to the series maximum.
   function getChartPath(entries: StatsEntry[], metric: 'cpu' | 'mem', width: number, height: number): string {
     if (entries.length < 2) return '';
 
@@ -82,7 +76,7 @@
     }
   }
 
-  function selectRange(range: '1h' | '6h' | '24h') {
+  function selectRange(range: StatsRange) {
     selectedRange = range;
     loadStats();
   }
@@ -158,9 +152,10 @@
             <div class="service-header">
               <span class="service-name">{service}</span>
               <span class="current-value" style="color: {getMetricColor(selectedMetric)}">
+                <!-- The chart plots percentages; memory also shows the absolute usage. -->
                 {selectedMetric === 'cpu'
                   ? `${lastEntry?.cpu.toFixed(1)}%`
-                  : formatBytes(lastEntry?.mem || 0)
+                  : `${lastEntry?.memPct.toFixed(1)}% (${formatBytes(lastEntry?.mem || 0)})`
                 }
               </span>
             </div>

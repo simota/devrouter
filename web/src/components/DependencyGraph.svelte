@@ -13,7 +13,7 @@
 
   export let stackId: string;
 
-  const dispatch = createEventDispatcher<{ close: void; selectService: string }>();
+  const dispatch = createEventDispatcher<{ close: void }>();
 
   let loading = true;
   let error: string | null = null;

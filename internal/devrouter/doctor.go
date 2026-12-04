@@ -2,8 +2,6 @@ package devrouter
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -41,7 +39,10 @@ func (r DoctorReport) HasErrors() bool {
 }
 
 func Doctor(repoPath string, opts DoctorOptions) (DoctorReport, error) {
-	repoPath = resolveRepoPath(repoPath)
+	repoPath, err := resolveRepoDir(repoPath)
+	if err != nil {
+		return DoctorReport{}, err
+	}
 	report := DoctorReport{Checks: []DoctorCheck{}}
 
 	if err := CheckDocker(); err != nil {
@@ -191,24 +192,6 @@ func Doctor(repoPath string, opts DoctorOptions) (DoctorReport, error) {
 	}
 
 	return report, nil
-}
-
-func resolveRepoPath(repoPath string) string {
-	if repoPath == "" {
-		repoPath = "."
-	}
-	abs, err := filepath.Abs(repoPath)
-	if err != nil {
-		return repoPath
-	}
-	info, err := os.Stat(abs)
-	if err != nil {
-		return abs
-	}
-	if !info.IsDir() {
-		return filepath.Dir(abs)
-	}
-	return abs
 }
 
 func TraefikRunning() (bool, error) {

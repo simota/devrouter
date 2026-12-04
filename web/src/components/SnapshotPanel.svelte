@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatClockTime } from '../lib/format';
   import { createEventDispatcher } from 'svelte';
   import type {
     StackResponse,
@@ -11,35 +12,21 @@
     getStackDependencies,
     getStackEnv,
     getStackConfig,
+    getStackWatch,
   } from '../api/client';
 
   export let stack: StackResponse;
 
   const dispatch = createEventDispatcher<{ close: void }>();
-  const API_BASE = '/api';
 
-  let includeRawEnv = false;
+  // Include unmasked env, config and dependency values in the export.
+  let includeRawValues = false;
   let generating = false;
   let error: string | null = null;
   let snapshotBase: SnapshotBase | null = null;
   let snapshotJson = '';
   let lastGeneratedAt: Date | null = null;
   let copied = false;
-
-  async function getStackWatch(stackId: string): Promise<WatchStatus> {
-    const res = await fetch(`${API_BASE}/stacks/${encodeURIComponent(stackId)}/watch`);
-    if (!res.ok) throw new Error('Failed to fetch watch status');
-    return res.json();
-  }
-
-  function formatTime(date: Date | null): string {
-    if (!date) return 'Not generated';
-    return date.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-  }
 
   function formatFilename(date: Date): string {
     const timestamp = date.toISOString().replace(/[:.]/g, '-');
@@ -153,7 +140,7 @@
   }
 
   $: if (snapshotBase) {
-    snapshotJson = JSON.stringify(buildSnapshot(snapshotBase, !includeRawEnv), null, 2);
+    snapshotJson = JSON.stringify(buildSnapshot(snapshotBase, !includeRawValues), null, 2);
   }
 </script>
 
@@ -166,7 +153,7 @@
         <path d="M4 21h16"/>
       </svg>
       <h3>Snapshot</h3>
-      <span class="last-updated">Updated {formatTime(lastGeneratedAt)}</span>
+      <span class="last-updated">Updated {lastGeneratedAt ? formatClockTime(lastGeneratedAt) : 'Not generated'}</span>
     </div>
     <div class="header-right">
       <button class="action-btn primary" on:click={generateSnapshot} disabled={generating}>
@@ -215,11 +202,11 @@
 
   <div class="snapshot-controls">
     <label class="snapshot-toggle">
-      <input type="checkbox" bind:checked={includeRawEnv} aria-describedby="snapshot-export-hint" />
+      <input type="checkbox" bind:checked={includeRawValues} aria-describedby="snapshot-export-hint" />
       <span>Include raw env, config and dependency values</span>
     </label>
     <span class="toggle-hint" id="snapshot-export-hint">
-      {includeRawEnv
+      {includeRawValues
         ? 'Raw API values and full config will be exported; review before sharing.'
         : 'Env values, config content and dependency values are masked. Paths and service metadata remain.'}
     </span>

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"flag"
+	"io"
 	"reflect"
 	"testing"
 
@@ -59,6 +61,16 @@ func TestParseExecArgs(t *testing.T) {
 			wantErr: "command is required",
 		},
 		{
+			name:    "option without value",
+			args:    []string{"-u"},
+			wantErr: "missing value for -u",
+		},
+		{
+			name:    "second target before separator",
+			args:    []string{"stack/service", "other", "--", "sh"},
+			wantErr: "unexpected argument: other",
+		},
+		{
 			name:    "unknown flag surfaces error",
 			args:    []string{"--unknown", "stack/service"},
 			wantErr: "unknown flag: --unknown",
@@ -105,5 +117,44 @@ func TestUIURL(t *testing.T) {
 		if got := uiURL(addr); got != want {
 			t.Errorf("uiURL(%q) = %q, want %q", addr, got, want)
 		}
+	}
+}
+
+func TestParseArgsAcceptsFlagsAfterPositional(t *testing.T) {
+	tests := []struct {
+		name           string
+		args           []string
+		wantPositional []string
+		wantStats      bool
+		wantRange      string
+		wantErr        bool
+	}{
+		{name: "flags after positional", args: []string{"mystack", "--stats", "--range", "6h"}, wantPositional: []string{"mystack"}, wantStats: true, wantRange: "6h"},
+		{name: "flags before positional", args: []string{"--stats", "mystack"}, wantPositional: []string{"mystack"}, wantStats: true, wantRange: "1h"},
+		{name: "terminator keeps flag-like positional", args: []string{"--", "--stats"}, wantPositional: []string{"--stats"}, wantRange: "1h"},
+		{name: "no arguments", args: nil, wantRange: "1h"},
+		{name: "too many positional", args: []string{"a", "b"}, wantErr: true},
+		{name: "unknown flag after positional", args: []string{"a", "--nope"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs := flag.NewFlagSet("history", flag.ContinueOnError)
+			fs.SetOutput(io.Discard)
+			stats := fs.Bool("stats", false, "")
+			rangeStr := fs.String("range", "1h", "")
+			positional, err := parseArgs(fs, tt.args, 1)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("expected an error, got positional %v", positional)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(positional, tt.wantPositional) || *stats != tt.wantStats || *rangeStr != tt.wantRange {
+				t.Fatalf("positional=%v stats=%v range=%s", positional, *stats, *rangeStr)
+			}
+		})
 	}
 }

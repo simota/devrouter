@@ -4,11 +4,12 @@ import type { ServiceHealthStatus, ServiceResponse } from '../api/types';
 
 // Svelte 4 compiles components for SSR under vitest's node environment,
 // which exposes a static render() that returns the markup.
-const render = (props: { service: ServiceResponse; health: ServiceHealthStatus }) =>
+const render = (props: { service: ServiceResponse; health: ServiceHealthStatus; action?: 'restart' | 'build' | null }) =>
   (ServiceRow as unknown as { render: (p: typeof props) => { html: string } }).render(props).html;
 
 const health = (overrides: Partial<ServiceHealthStatus>): ServiceHealthStatus => ({
   name: 'svc',
+  composeService: 'svc',
   status: 'healthy',
   containerState: 'running',
   url: '',
@@ -52,5 +53,11 @@ describe('ServiceRow', () => {
     expect(html).toContain('open-btn');
     expect(html).toContain('copy-btn');
     expect(html).not.toContain('kind-badge');
+  });
+
+  it('shows a restart in progress only while the parent reports one', () => {
+    const service: ServiceResponse = { name: 'api', workspacePath: 'api', host: '', url: '', port: 0, composeService: 'api' };
+    expect(render({ service, health: health({}), action: 'build' })).toMatch(/class="spinner[ "]/);
+    expect(render({ service, health: health({}), action: null })).not.toMatch(/class="spinner[ "]/);
   });
 });

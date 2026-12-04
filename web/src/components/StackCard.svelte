@@ -1,12 +1,14 @@
 <script lang="ts">
+  import { formatClockTime, formatRelativeTime } from '../lib/format';
+  import { buildComposeSnippet } from '../lib/templateSnippet';
   import { createEventDispatcher, onMount, onDestroy } from 'svelte';
-  import ServiceRow from './ServiceRow.svelte';
+  import ServiceRow, { type ServiceAction } from './ServiceRow.svelte';
   import ConfigViewer from './ConfigViewer.svelte';
   import EnvViewer from './EnvViewer.svelte';
   import ResourceMonitor from './ResourceMonitor.svelte';
   import DependencyGraph from './DependencyGraph.svelte';
   import TemplateGallery from './TemplateGallery.svelte';
-  import WatchStatus from './WatchStatus.svelte';
+  import WatchPanel from './WatchPanel.svelte';
   import SnapshotPanel from './SnapshotPanel.svelte';
   import InitWizard from './InitWizard.svelte';
   import Timeline from './Timeline.svelte';
@@ -104,15 +106,6 @@
     setTimeout(fetchHealth, HEALTH_REFRESH_DELAY_MS);
   }
 
-  function formatTime(date: Date | null): string {
-    if (!date) return '—';
-    return date.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-  }
-
   onMount(() => {
     fetchHealth();
     healthInterval = setInterval(fetchHealth, HEALTH_POLL_INTERVAL_MS);
@@ -184,9 +177,9 @@
     }
   }
 
-  function getServiceHealth(serviceName: string): ServiceHealthStatus | null {
-    // healthVersion is used to trigger reactivity
-    void healthVersion;
+  // The template passes healthVersion so Svelte re-evaluates the lookup when
+  // healthMap is replaced in place.
+  function getServiceHealth(serviceName: string, _version: number): ServiceHealthStatus | null {
     return healthMap.get(serviceName) || null;
   }
 
@@ -198,26 +191,32 @@
     return buildRestartOneService(event.detail);
   }
 
-  async function restartOneService(serviceName: string) {
+  // Restart requests in flight, by service name; ServiceRow shows their progress.
+  let serviceActions: Record<string, ServiceAction> = {};
+
+  async function runServiceAction(serviceName: string, action: ServiceAction, request: () => Promise<void>, failure: string, retry: () => Promise<void>) {
+    if (serviceActions[serviceName]) return;
     dismissActionError();
+    serviceActions = { ...serviceActions, [serviceName]: action };
     try {
-      await restartService(stack.id, serviceName);
-      // Refresh health after restart
+      await request();
       scheduleHealthRefresh();
     } catch (e) {
-      reportActionError(`Failed to restart ${serviceName}`, e, () => restartOneService(serviceName));
+      reportActionError(failure, e, retry);
+    } finally {
+      const { [serviceName]: _done, ...rest } = serviceActions;
+      serviceActions = rest;
     }
   }
 
-  async function buildRestartOneService(serviceName: string) {
-    dismissActionError();
-    try {
-      await buildRestartService(stack.id, serviceName);
-      // Refresh health after build restart
-      scheduleHealthRefresh();
-    } catch (e) {
-      reportActionError(`Failed to build and restart ${serviceName}`, e, () => buildRestartOneService(serviceName));
-    }
+  function restartOneService(serviceName: string): Promise<void> {
+    return runServiceAction(serviceName, 'restart', () => restartService(stack.id, serviceName),
+      `Failed to restart ${serviceName}`, () => restartOneService(serviceName));
+  }
+
+  function buildRestartOneService(serviceName: string): Promise<void> {
+    return runServiceAction(serviceName, 'build', () => buildRestartService(stack.id, serviceName),
+      `Failed to build and restart ${serviceName}`, () => buildRestartOneService(serviceName));
   }
 
   function areAllServicesStopped(): boolean {
@@ -241,13 +240,15 @@
     templateCopyFeedback = false;
   }
 
-  async function copyTemplateCommand() {
-    if (!selectedTemplate) return;
+  $: templateSnippet = selectedTemplate ? buildComposeSnippet(selectedTemplate) : '';
+
+  async function copyTemplateSnippet() {
+    if (!templateSnippet) return;
     try {
-      await navigator.clipboard.writeText(`devrouter add ${selectedTemplate.id}`);
+      await navigator.clipboard.writeText(templateSnippet);
       templateCopyFeedback = true;
     } catch (e) {
-      console.error('Failed to copy template command:', e);
+      console.error('Failed to copy Compose snippet:', e);
     }
   }
 
@@ -255,20 +256,6 @@
     await navigator.clipboard.writeText(stack.repoPath);
     pathCopyFeedback = true;
     setTimeout(() => { pathCopyFeedback = false; }, PATH_COPY_FEEDBACK_TIMEOUT_MS);
-  }
-
-  function formatRelativeTime(isoString: string): string {
-    const date = new Date(isoString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMins / 60);
-    const diffDays = Math.floor(diffHours / 24);
-
-    if (diffMins < 1) return 'just now';
-    if (diffMins < 60) return `${diffMins}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    return `${diffDays}d ago`;
   }
 
   $: allStopped = areAllServicesStopped();
@@ -353,7 +340,7 @@
           <circle cx="12" cy="12" r="10"/>
           <polyline points="12,6 12,12 16,14"/>
         </svg>
-        {formatTime(lastHealthCheck)}
+        {lastHealthCheck ? formatClockTime(lastHealthCheck) : '—'}
         {#if healthFailed}
           <span class="health-failed" role="status">· health check failed, retrying</span>
         {/if}
@@ -362,8 +349,8 @@
 
     <div class="services-list">
       {#each stack.services as service (service.composeService)}
-        {@const health = ((_v) => healthMap.get(service.name) || null)(healthVersion)}
-        <ServiceRow {service} {health} healthUnavailable={healthFailed && !health} on:restart={handleServiceRestart} on:buildRestart={handleServiceBuildRestart} />
+        {@const health = getServiceHealth(service.name, healthVersion)}
+        <ServiceRow {service} {health} action={serviceActions[service.name] ?? null} healthUnavailable={healthFailed && !health} on:restart={handleServiceRestart} on:buildRestart={handleServiceBuildRestart} />
       {/each}
     </div>
   </div>
@@ -412,7 +399,7 @@
 
   {#if showWatch}
     <div class="config-section">
-      <WatchStatus stackId={stack.id} on:close={() => showWatch = false} />
+      <WatchPanel stackId={stack.id} on:close={() => showWatch = false} />
     </div>
   {/if}
 
@@ -450,8 +437,8 @@
         </button>
       </div>
       <div class="template-command">
-        <code>devrouter add {selectedTemplate.id}</code>
-        <button class="copy-btn" on:click={copyTemplateCommand} aria-label="Copy add command">
+        <pre class="template-snippet"><code>{templateSnippet}</code></pre>
+        <button class="copy-btn" on:click={copyTemplateSnippet} aria-label="Copy Compose snippet">
           {#if templateCopyFeedback}
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="20,6 9,17 4,12"/>
@@ -469,10 +456,10 @@
       <p class="template-desc">{selectedTemplate.description}</p>
       <p class="template-desc" aria-live="polite">
         {templateCopyFeedback
-          ? '✓ Step 1: Command copied to clipboard'
-          : 'Step 1: Copy command and run in terminal'}
+          ? '✓ Step 1: Compose snippet copied to clipboard'
+          : "Step 1: Copy the snippet and merge it into your stack's Compose file (services: and volumes:)."}
       </p>
-      <p class="template-desc">Step 2: Click Restart to apply changes.</p>
+      <p class="template-desc">Step 2: Run <code>devrouter up</code> in the repository to start it.</p>
     </div>
   {/if}
 
@@ -1168,7 +1155,7 @@
 
   .template-command {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 12px;
     padding: 10px 14px;
     background: var(--bg-surface);
@@ -1177,8 +1164,17 @@
     margin-bottom: 10px;
   }
 
+  .template-snippet {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    max-height: 240px;
+    overflow: auto;
+  }
+
   .template-command code {
     flex: 1;
+    white-space: pre;
     font-family: 'IBM Plex Mono', monospace;
     font-size: 0.813rem;
     color: var(--accent-cyan);

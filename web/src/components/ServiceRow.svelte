@@ -1,3 +1,8 @@
+<script lang="ts" context="module">
+  /** A restart of this service that is in flight. */
+  export type ServiceAction = 'restart' | 'build';
+</script>
+
 <script lang="ts">
   import { createEventDispatcher, onMount, tick } from 'svelte';
   import type { ServiceResponse, ServiceHealthStatus } from '../api/types';
@@ -5,12 +10,14 @@
   export let service: ServiceResponse;
   export let health: ServiceHealthStatus | null = null;
   export let healthUnavailable = false;
+  /** Set by the parent while its restart request for this service is pending. */
+  export let action: ServiceAction | null = null;
 
   const dispatch = createEventDispatcher<{ restart: string; buildRestart: string }>();
 
   let copyFeedback = false;
-  let restarting = false;
-  let building = false;
+  $: restarting = action === 'restart';
+  $: building = action === 'build';
   let menuOpen = false;
   let dropdownEl: HTMLDivElement | null = null;
   let triggerEl: HTMLButtonElement | null = null;
@@ -30,18 +37,14 @@
 
   function handleRestart() {
     if (restarting || building) return;
-    restarting = true;
     menuOpen = false;
     dispatch('restart', service.name);
-    setTimeout(() => { restarting = false; }, 3000);
   }
 
   function handleBuildRestart() {
     if (restarting || building) return;
-    building = true;
     menuOpen = false;
     dispatch('buildRestart', service.name);
-    setTimeout(() => { building = false; }, 10000);
   }
 
   async function toggleMenu() {
@@ -89,21 +92,17 @@
   function getContainerStateClass(state: string | undefined): string {
     switch (state) {
       case 'running': return 'running';
-      case 'exited':
-      case 'stopped': return 'stopped';
+      case 'exited': return 'stopped';
       case 'not_found': return 'not-found';
       default: return 'unknown';
     }
   }
 
+  // Docker states are shown capitalized: "exited" -> "Exited".
   function getContainerStateLabel(state: string | undefined): string {
-    switch (state) {
-      case 'running': return 'Running';
-      case 'exited': return 'Exited';
-      case 'stopped': return 'Stopped';
-      case 'not_found': return 'Not Found';
-      default: return 'Unknown';
-    }
+    if (!state) return 'Unknown';
+    if (state === 'not_found') return 'Not Found';
+    return state.charAt(0).toUpperCase() + state.slice(1);
   }
 </script>
 

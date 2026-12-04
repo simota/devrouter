@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -35,6 +34,12 @@ func DefaultConfig() Config {
 //   - Relative tls.certFile/keyFile are resolved against the directory of the
 //     configuration file, never against the process working directory.
 //   - The watch section is validated (see WatchConfig.Validate).
+//   - The file is decoded over DefaultConfig(), so omitted keys keep their
+//     defaults: defaults.env always contains HOST unless the file sets it, and
+//     an empty domain or `env: null` falls back to the default.
+//
+// Every Config that DiscoverStack or LoadStackFromCompose receives comes from
+// here or from DefaultConfig(), so those functions do not re-apply defaults.
 func LoadConfig(repoPath, configPath string) (Config, string, error) {
 	defaultCfg := DefaultConfig()
 	if configPath == "" {
@@ -69,12 +74,10 @@ func LoadConfig(repoPath, configPath string) (Config, string, error) {
 	cfg.Overrides = normalizeOverrides(cfg.Overrides)
 	cfg.TLS = resolveTLSPaths(filepath.Dir(configPath), cfg.TLS)
 	if cfg.Domain == "" {
-		cfg.Domain = DefaultDomain
+		cfg.Domain = defaultCfg.Domain
 	}
 	if cfg.Defaults.Env == nil {
 		cfg.Defaults.Env = defaultCfg.Defaults.Env
-	} else if _, ok := cfg.Defaults.Env["HOST"]; !ok {
-		cfg.Defaults.Env["HOST"] = "0.0.0.0"
 	}
 	return cfg, configPath, nil
 }
@@ -86,10 +89,12 @@ func LoadStackConfig(stack StackRecord) (Config, error) {
 }
 
 // resolveTLSPaths makes relative certificate paths absolute against baseDir.
-// Paths starting with "~" are expanded later by NormalizeTLSConfig.
+// "~" and "~/..." are left for NormalizeTLSConfig to expand to the home
+// directory; any other path not starting with "/" (including "~user/...") is
+// relative.
 func resolveTLSPaths(baseDir string, cfg TLSConfig) TLSConfig {
 	resolve := func(path string) string {
-		if path == "" || filepath.IsAbs(path) || strings.HasPrefix(path, "~") {
+		if path == "" || filepath.IsAbs(path) || isHomeRelative(path) {
 			return path
 		}
 		return filepath.Join(baseDir, path)

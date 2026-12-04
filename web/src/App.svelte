@@ -4,23 +4,14 @@
   import Sidebar from './components/Sidebar.svelte';
   import StackCard from './components/StackCard.svelte';
   import LogViewer from './components/LogViewer.svelte';
-  import WatchRestartPrototype from './prototypes/WatchRestartPrototype.svelte';
   import { stacks, selectedStack, selectedStackId, stacksLoaded, stacksError, stackLoading, stackError, fetchStacks, selectStack, clearSelection } from './stores/stacks';
   import { logEntries, clearLogs, appendLog, setLogConnected, logConnected } from './stores/logs';
   import { connectLogs, disconnectLogs } from './api/websocket';
   import type { LogMessage } from './api/types';
 
   let logPanelExpanded = false;
-  let prototypeMode = false;
-
-  const getPrototypeMode = () => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('prototype') === 'watch-restart';
-  };
 
   onMount(() => {
-    prototypeMode = getPrototypeMode();
-    if (prototypeMode) return;
     fetchStacks();
     const interval = setInterval(fetchStacks, 10000);
     return () => clearInterval(interval);
@@ -62,61 +53,58 @@
 </script>
 
 <div class="app">
-  {#if prototypeMode}
-    <WatchRestartPrototype />
-  {:else}
-    <Header />
+  <Header />
 
-    <div class="main-layout">
-      <Sidebar
-        stacks={$stacks}
-        selectedStackId={$selectedStack?.id || null}
-        loaded={$stacksLoaded}
-        error={$stacksError}
-        on:select={handleStackSelect}
-        on:retry={fetchStacks}
-      />
-
-      <main class="content">
-        {#if $stackError && $selectedStackId}
-          <div class="empty-state" role="alert">
-            <h2>Couldn't load this stack</h2>
-            <p>{$stackError}</p>
-            <button class="retry-btn" on:click={() => $selectedStackId && selectStack($selectedStackId)}>Retry</button>
-          </div>
-        {:else if $selectedStack}
-          <StackCard
-            stack={$selectedStack}
-            on:close={handleClearSelection}
-          />
-        {:else if $stackLoading}
-          <div class="empty-state" role="status">
-            <p>Loading stack…</p>
-          </div>
-        {:else}
-          <div class="empty-state">
-            <div class="empty-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                <path d="M5 12h14M12 5l7 7-7 7"/>
-              </svg>
-            </div>
-            <h2>Select a Stack</h2>
-            <p>Choose a stack from the sidebar to view its services and logs</p>
-          </div>
-        {/if}
-      </main>
-    </div>
-
-    <LogViewer
-      logs={$logEntries}
-      expanded={logPanelExpanded}
-      connected={$logConnected}
-      canReconnect={$selectedStackId !== null}
-      on:toggle={handleLogsToggle}
-      on:reconnect={handleLogsReconnect}
-      on:clear={() => clearLogs()}
+  <div class="main-layout">
+    <Sidebar
+      stacks={$stacks}
+      selectedStackId={$selectedStack?.id || null}
+      loaded={$stacksLoaded}
+      error={$stacksError}
+      on:select={handleStackSelect}
+      on:retry={fetchStacks}
     />
-  {/if}
+
+    <main class="content">
+      {#if $stackError && $selectedStackId}
+        <div class="empty-state" role="alert">
+          <h2>Couldn't load this stack</h2>
+          <p>{$stackError}</p>
+          <button class="retry-btn" on:click={() => $selectedStackId && selectStack($selectedStackId)}>Retry</button>
+        </div>
+      {:else if $selectedStack}
+        <StackCard
+          stack={$selectedStack}
+          on:close={handleClearSelection}
+        />
+      {:else if $stackLoading}
+        <div class="empty-state" role="status">
+          <p>Loading stack…</p>
+        </div>
+      {:else}
+        <div class="empty-state">
+          <div class="empty-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M5 12h14M12 5l7 7-7 7"/>
+            </svg>
+          </div>
+          <h2>Select a Stack</h2>
+          <p>Choose a stack from the sidebar to view its services and logs</p>
+        </div>
+      {/if}
+    </main>
+  </div>
+
+  <LogViewer
+    stackName={$selectedStack?.name ?? ''}
+    logs={$logEntries}
+    expanded={logPanelExpanded}
+    connected={$logConnected}
+    canReconnect={$selectedStackId !== null}
+    on:toggle={handleLogsToggle}
+    on:reconnect={handleLogsReconnect}
+    on:clear={() => clearLogs()}
+  />
 </div>
 
 <style>

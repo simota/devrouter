@@ -2,10 +2,7 @@ package devrouter
 
 import (
 	"errors"
-	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -44,7 +41,7 @@ type InitPreviewResult struct {
 }
 
 func PreviewInitConfig(opts InitPreviewOptions) (InitPreviewResult, error) {
-	repoPath, err := resolveInitRepoPath(opts.RepoPath)
+	repoPath, err := resolveRepoDir(opts.RepoPath)
 	if err != nil {
 		return InitPreviewResult{}, err
 	}
@@ -94,128 +91,11 @@ func ApplyInitConfig(opts InitApplyOptions) (InitPreviewResult, error) {
 		return preview, ErrInitOutputExists
 	}
 
-	if err := os.MkdirAll(filepath.Dir(preview.OutputPath), 0o755); err != nil {
-		return preview, err
-	}
-
-	if err := os.WriteFile(preview.OutputPath, []byte(preview.Content), 0o644); err != nil {
+	if err := writeConfigFile(preview.OutputPath, []byte(preview.Content)); err != nil {
 		return preview, err
 	}
 
 	return preview, nil
-}
-
-func buildInitConfigFile(repoPath, composePath, stackName, domain string) (ConfigFile, []string, bool, error) {
-	repoPath = filepath.Clean(repoPath)
-
-	composeServices := map[string]ComposeServiceInfo{}
-	composeWarnings := []string{}
-	composeFound := false
-
-	if composePath != "" {
-		info, err := os.Stat(composePath)
-		if err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				return ConfigFile{}, nil, false, err
-			}
-		} else if !info.IsDir() {
-			services, warnings, err := loadComposeServices(composePath)
-			if err != nil {
-				return ConfigFile{}, nil, false, err
-			}
-			composeServices = services
-			composeWarnings = warnings
-			composeFound = true
-		}
-	}
-
-	cfg := DefaultConfig()
-	cfg.Overrides = map[string]ServiceConfigDiff{}
-	if strings.TrimSpace(domain) != "" {
-		cfg.Domain = strings.TrimSpace(domain)
-	}
-
-	stack, err := DiscoverStack(repoPath, cfg)
-	if err != nil {
-		return ConfigFile{}, nil, composeFound, err
-	}
-
-	stackName = strings.TrimSpace(stackName)
-	if stackName == "" {
-		stackName = filepath.Base(repoPath)
-	}
-
-	domain = strings.TrimSpace(domain)
-	if domain == "" {
-		domain = DefaultDomain
-	}
-
-	output := ConfigFile{
-		Stack:  stackName,
-		Domain: domain,
-		Defaults: DefaultsConfigFile{
-			Env: map[string]string{
-				"HOST": "0.0.0.0",
-			},
-		},
-		Overrides: map[string]ServiceConfig{},
-	}
-
-	matched := map[string]bool{}
-	if composeFound {
-		for _, svc := range stack.Services {
-			key := NormalizeName(svc.Name)
-			if info, ok := composeServices[key]; ok {
-				diff := ServiceConfig{}
-				if info.Port > 0 {
-					diff.Port = info.Port
-				}
-				if info.Command != "" {
-					diff.Command = info.Command
-				}
-				if len(info.Env) > 0 {
-					diff.Env = info.Env
-				}
-				if diff.Port != 0 || diff.Command != "" || len(diff.Env) > 0 {
-					output.Overrides[svc.WorkspacePath] = diff
-					matched[key] = true
-				}
-			}
-		}
-	}
-
-	warnings := append([]string{}, composeWarnings...)
-	if composeFound {
-		unmatched := collectUnmatched(composeServices, matched)
-		if len(unmatched) > 0 {
-			warnings = append(warnings, fmt.Sprintf("compose services not matched to workspaces: %s", strings.Join(unmatched, ", ")))
-		}
-		if len(output.Overrides) == 0 {
-			warnings = append(warnings, warningNoOverrides)
-		}
-	} else {
-		warnings = append(warnings, warningComposeMissing)
-	}
-
-	return output, warnings, composeFound, nil
-}
-
-func resolveInitRepoPath(path string) (string, error) {
-	if path == "" {
-		path = "."
-	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
-	info, err := os.Stat(abs)
-	if err != nil {
-		return "", err
-	}
-	if !info.IsDir() {
-		abs = filepath.Dir(abs)
-	}
-	return abs, nil
 }
 
 func outputExists(path string) (bool, error) {

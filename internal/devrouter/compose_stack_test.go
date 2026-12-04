@@ -258,3 +258,50 @@ func TestCheckServiceHealth_Worker(t *testing.T) {
 		}
 	}
 }
+
+// A service with several routers must report the same host and port on every
+// load; map iteration order must not leak into the registry.
+func TestLoadStackFromCompose_MultipleRoutersAreDeterministic(t *testing.T) {
+	tmpDir := t.TempDir()
+	composePath := filepath.Join(tmpDir, "docker-compose.yml")
+	content := `services:
+  web:
+    labels:
+      devrouter.enabled: "true"
+      traefik.enable: "true"
+      traefik.docker.network: devrouter_net
+      traefik.http.routers.a-web.rule: Host(` + "`a.localtest.me`" + `)
+      traefik.http.routers.b-web.rule: Host(` + "`b.localtest.me`" + `)
+      traefik.http.routers.c-web.rule: Host(` + "`c.localtest.me`" + `)
+      traefik.http.services.a-web.loadbalancer.server.port: "3001"
+      traefik.http.services.b-web.loadbalancer.server.port: "3002"
+      traefik.http.services.c-web.loadbalancer.server.port: "3003"
+    networks: [devrouter_net]
+`
+	if err := os.WriteFile(composePath, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		stack, _, err := LoadStackFromCompose(tmpDir, Config{Stack: "test", Domain: "localtest.me"}, composePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc := stack.Services[0]
+		if svc.Host != "a.localtest.me" || svc.Port != 3001 {
+			t.Fatalf("load %d: host=%s port=%d, want a.localtest.me:3001", i, svc.Host, svc.Port)
+		}
+	}
+}
+
+// Dependency nodes are Compose service keys, so health must carry the key
+// even when it differs from the devrouter service name.
+func TestCheckServiceHealthReportsComposeService(t *testing.T) {
+	svc := ServiceRecord{Name: "web", ComposeService: "myrepo-web", Kind: ServiceKindWorker}
+	got := checkServiceHealth(svc, map[string]string{"myrepo-web": ContainerStateRunning})
+	if got.Name != "web" || got.ComposeService != "myrepo-web" || got.Status != "healthy" {
+		t.Fatalf("health = %+v", got)
+	}
+	if missing := checkServiceHealth(svc, map[string]string{}); missing.ContainerState != ContainerStateNotFound {
+		t.Fatalf("containerState without a container = %q", missing.ContainerState)
+	}
+}

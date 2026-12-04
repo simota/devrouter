@@ -60,3 +60,24 @@ func DaemonTLSConfigPath() (string, error) {
 	}
 	return filepath.Join(dir, "tls.yaml"), nil
 }
+
+// resolveRepoDir interprets the [path] argument of up, doctor and init as the
+// repository directory: "" means the working directory, a file means the
+// directory containing it, and the result is absolute. The path must exist.
+func resolveRepoDir(path string) (string, error) {
+	if path == "" {
+		path = "."
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		abs = filepath.Dir(abs)
+	}
+	return abs, nil
+}

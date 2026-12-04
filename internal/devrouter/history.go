@@ -34,29 +34,48 @@ type HistoryEvent struct {
 	Duration  string           `json:"duration,omitempty"`
 }
 
-// StatsEntry represents a sampled stats record
+// StatsEntry is one sample of a container's resource usage.
 type StatsEntry struct {
 	Timestamp string  `json:"ts"`
-	Service   string  `json:"service"`
-	CPU       float64 `json:"cpu"`
-	Mem       int64   `json:"mem"`
-	MemPct    float64 `json:"memPct"`
+	Service   string  `json:"service"` // Compose service key
+	CPU       float64 `json:"cpu"`     // percent; can exceed 100 on multi-core hosts
+	Mem       int64   `json:"mem"`     // bytes
+	MemPct    float64 `json:"memPct"`  // percent of the container's memory limit
 	NetIO     string  `json:"netIO,omitempty"`
 	BlockIO   string  `json:"blockIO,omitempty"`
 }
 
-// StackInsights represents computed insights for a stack
+// StackInsights summarizes a stack's events and stats of the current UTC day.
+// Uptime/UptimeSeconds measure from today's last up event and are empty/zero
+// when the stack was not started today.
 type StackInsights struct {
-	StackID       string         `json:"stackId"`
-	Uptime        string         `json:"uptime"`
-	UptimeSeconds int64          `json:"uptimeSeconds"`
-	RestartCount  int            `json:"restartCount"`
+	StackID           string         `json:"stackId"`
+	Uptime            string         `json:"uptime"`
+	UptimeSeconds     int64          `json:"uptimeSeconds"`
+	RestartCount      int            `json:"restartCount"`
 	RestartsByService map[string]int `json:"restartsByService"`
-	PeakMemory    int64          `json:"peakMemory"`
-	PeakMemoryAt  string         `json:"peakMemoryAt,omitempty"`
-	PeakMemorySvc string         `json:"peakMemorySvc,omitempty"`
-	AvgCPU        float64        `json:"avgCpu"`
-	ComputedAt    string         `json:"computedAt"`
+	PeakMemory        int64          `json:"peakMemory"`
+	PeakMemoryAt      string         `json:"peakMemoryAt,omitempty"`
+	PeakMemorySvc     string         `json:"peakMemorySvc,omitempty"`
+	AvgCPU            float64        `json:"avgCpu"`
+	ComputedAt        string         `json:"computedAt"`
+}
+
+// DefaultStatsRange is the stats history window used when none is given.
+const DefaultStatsRange = "1h"
+
+// ParseStatsRange returns the window of a stats history range: "1h", "6h" or
+// "24h". ok is false for any other value.
+func ParseStatsRange(rangeStr string) (duration time.Duration, ok bool) {
+	switch rangeStr {
+	case "1h":
+		return time.Hour, true
+	case "6h":
+		return 6 * time.Hour, true
+	case "24h":
+		return 24 * time.Hour, true
+	}
+	return 0, false
 }
 
 // History retention policies
@@ -241,7 +260,9 @@ func AppendStats(stackID string, entries []StatsEntry) error {
 	return nil
 }
 
-// LoadStats loads stats entries for a stack within a time range
+// LoadStats loads a stack's stats entries with since <= timestamp <= until
+// (until defaults to now), oldest first. Stats are stored in one file per UTC
+// day, so every day from since's date to until's date is read.
 func LoadStats(stackID string, since time.Time, until time.Time) ([]StatsEntry, error) {
 	if _, err := StatsDir(stackID); err != nil {
 		return nil, err
@@ -252,10 +273,9 @@ func LoadStats(stackID string, since time.Time, until time.Time) ([]StatsEntry, 
 	}
 
 	var allEntries []StatsEntry
-
-	// Iterate through date range
-	for d := since; !d.After(until); d = d.AddDate(0, 0, 1) {
-		path, err := StatsPath(stackID, d)
+	lastDay := utcDay(until)
+	for day := utcDay(since); !day.After(lastDay); day = day.AddDate(0, 0, 1) {
+		path, err := StatsPath(stackID, day)
 		if err != nil {
 			continue
 		}
@@ -267,32 +287,12 @@ func LoadStats(stackID string, since time.Time, until time.Time) ([]StatsEntry, 
 		allEntries = append(allEntries, entries...)
 	}
 
-	// Also check today's file if not already included
-	todayPath, _ := StatsPath(stackID, time.Now().UTC())
-	if _, err := os.Stat(todayPath); err == nil {
-		// Check if we already loaded it
-		alreadyLoaded := false
-		for d := since; !d.After(until); d = d.AddDate(0, 0, 1) {
-			p, _ := StatsPath(stackID, d)
-			if p == todayPath {
-				alreadyLoaded = true
-				break
-			}
-		}
-		if !alreadyLoaded {
-			entries, err := loadStatsFile(todayPath, since, until)
-			if err == nil {
-				allEntries = append(allEntries, entries...)
-			}
-		}
-	}
-
 	// Sort by timestamp ascending
 	sort.Slice(allEntries, func(i, j int) bool {
 		return allEntries[i].Timestamp < allEntries[j].Timestamp
 	})
 
-	// Remove duplicates (same timestamp + service)
+	// A sample is identified by timestamp and service; drop repeated lines.
 	seen := make(map[string]bool)
 	unique := make([]StatsEntry, 0, len(allEntries))
 	for _, e := range allEntries {
@@ -304,6 +304,12 @@ func LoadStats(stackID string, since time.Time, until time.Time) ([]StatsEntry, 
 	}
 
 	return unique, nil
+}
+
+// utcDay returns midnight UTC of t's UTC date.
+func utcDay(t time.Time) time.Time {
+	t = t.UTC()
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
 func loadStatsFile(path string, since, until time.Time) ([]StatsEntry, error) {
@@ -347,7 +353,7 @@ func loadStatsFile(path string, since, until time.Time) ([]StatsEntry, error) {
 // ComputeInsights computes insights for a stack based on history data
 func ComputeInsights(stackID string) (*StackInsights, error) {
 	now := time.Now().UTC()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	today := utcDay(now)
 
 	// Load today's events
 	events, err := LoadEvents(stackID, today)

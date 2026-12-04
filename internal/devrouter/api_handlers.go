@@ -59,20 +59,6 @@ func (s *Server) lookupStack(w http.ResponseWriter, stackID string) (StackRecord
 	return stack, true
 }
 
-// watchKey returns the stack ID that watchers are registered under for a
-// route value holding a stack ID or name. Unknown values are returned as is,
-// so they simply match no watcher.
-func watchKey(stackRef string) string {
-	reg, err := LoadRegistry()
-	if err != nil {
-		return stackRef
-	}
-	if stack, ok := FindStack(reg, stackRef); ok {
-		return stack.ID
-	}
-	return stackRef
-}
-
 // handleListStacks returns a list of all stacks
 func (s *Server) handleListStacks(w http.ResponseWriter, r *http.Request) {
 	reg, err := LoadRegistry()
@@ -226,8 +212,6 @@ func (s *Server) handleStackHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get container states
-	// #TODO(agent): OUT-OF-SCOPE ComposePs omits stopped containers (no `ps -a`), so a stopped service reports not_found instead of exited.
 	containerStates, _ := ComposePs(stack.ComposeFilePath)
 	if containerStates == nil {
 		containerStates = make(map[string]string)
@@ -267,11 +251,12 @@ func checkServiceHealth(svc ServiceRecord, containerStates map[string]string) Se
 	// Determine container state
 	containerState := containerStates[svc.ComposeService]
 	if containerState == "" {
-		containerState = "not_found"
+		containerState = ContainerStateNotFound
 	}
 
 	status := ServiceHealthStatus{
 		Name:           svc.Name,
+		ComposeService: svc.ComposeService,
 		URL:            checkURL,
 		Status:         "unknown",
 		ContainerState: containerState,
@@ -280,7 +265,7 @@ func checkServiceHealth(svc ServiceRecord, containerStates map[string]string) Se
 	}
 
 	// Skip HTTP health check if container is not running
-	if containerState != "running" {
+	if containerState != ContainerStateRunning {
 		return status
 	}
 
@@ -515,9 +500,9 @@ func extractEnvFromCompose(composePath string) ([]EnvVarItem, error) {
 		return nil, err
 	}
 
-	var items []EnvVarItem
+	items := []EnvVarItem{}
 	for svcName, svc := range compose.Services {
-		envMap := parseEnvField(svc.Environment)
+		envMap := parseComposeEnvironment(svc.Environment)
 		for k, v := range envMap {
 			items = append(items, EnvVarItem{
 				Service: svcName,
@@ -538,7 +523,6 @@ func extractEnvFromCompose(composePath string) ([]EnvVarItem, error) {
 	return items, nil
 }
 
-// parseEnvField handles both map and list formats of environment variables
 // redactSensitiveValue checks if the key matches sensitive patterns and redacts the value
 func redactSensitiveValue(key, value string) string {
 	if value == "" {
@@ -564,66 +548,14 @@ func redactSensitiveValue(key, value string) string {
 	return value
 }
 
-func parseEnvField(env interface{}) map[string]string {
-	result := make(map[string]string)
-	if env == nil {
-		return result
-	}
-
-	switch v := env.(type) {
-	case map[string]interface{}:
-		for key, val := range v {
-			if s, ok := val.(string); ok {
-				result[key] = s
-			} else {
-				result[key] = ""
-			}
-		}
-	case map[interface{}]interface{}:
-		for key, val := range v {
-			keyStr, ok := key.(string)
-			if !ok {
-				continue
-			}
-			if s, ok := val.(string); ok {
-				result[keyStr] = s
-			} else {
-				result[keyStr] = ""
-			}
-		}
-	case []interface{}:
-		for _, item := range v {
-			if s, ok := item.(string); ok {
-				parts := strings.SplitN(s, "=", 2)
-				if len(parts) == 2 {
-					result[parts[0]] = parts[1]
-				} else if len(parts) == 1 {
-					result[parts[0]] = ""
-				}
-			}
-		}
-	}
-
-	return result
-}
-
-// handleRestartStack restarts all services in a stack
-func (s *Server) handleRestartStack(w http.ResponseWriter, r *http.Request) {
+// handleRestart serves POST .../restart for a stack or one of its services.
+func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	s.restart(w, r, false)
 }
 
-// handleRestartService restarts a specific service in a stack
-func (s *Server) handleRestartService(w http.ResponseWriter, r *http.Request) {
-	s.restart(w, r, false)
-}
-
-// handleBuildRestartStack rebuilds and restarts all services in a stack
-func (s *Server) handleBuildRestartStack(w http.ResponseWriter, r *http.Request) {
-	s.restart(w, r, true)
-}
-
-// handleBuildRestartService rebuilds and restarts a specific service in a stack
-func (s *Server) handleBuildRestartService(w http.ResponseWriter, r *http.Request) {
+// handleBuildRestart serves POST .../build-restart for a stack or one of its
+// services: images are rebuilt and containers recreated.
+func (s *Server) handleBuildRestart(w http.ResponseWriter, r *http.Request) {
 	s.restart(w, r, true)
 }
 
@@ -732,11 +664,11 @@ func (s *Server) handleWatchStatus(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	status := GetWatchStatus(watchKey(stackID))
+	status := GetWatchStatus(ResolveStackID(stackID))
 	if status == nil {
 		s.writeJSON(w, http.StatusOK, WatchStatus{
-			Enabled:  false,
-			Watching: false,
+			RecentEvents: []WatchEvent{},
+			Rules:        []WatchRule{},
 		})
 		return
 	}
@@ -800,7 +732,7 @@ func (s *Server) handleStopWatch(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	StopWatching(watchKey(stackID))
+	StopWatching(ResolveStackID(stackID))
 	s.writeJSON(w, http.StatusOK, MessageResponse{Message: "watching stopped for " + stackID})
 }
 
@@ -817,7 +749,7 @@ func (s *Server) handleHistoryEvents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	events, err := LoadEvents(stackID, since)
+	events, err := LoadEvents(ResolveStackID(stackID), since)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, "HISTORY_ERROR", err.Error())
 		return
@@ -834,29 +766,19 @@ func (s *Server) handleHistoryStats(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	// Parse 'range' query parameter (1h, 6h, 24h)
+	// An absent or unknown range falls back to the default; the response
+	// reports the range that was used.
 	rangeStr := r.URL.Query().Get("range")
-	if rangeStr == "" {
-		rangeStr = "1h"
-	}
-
-	var duration time.Duration
-	switch rangeStr {
-	case "1h":
-		duration = 1 * time.Hour
-	case "6h":
-		duration = 6 * time.Hour
-	case "24h":
-		duration = 24 * time.Hour
-	default:
-		duration = 1 * time.Hour
-		rangeStr = "1h"
+	duration, ok := ParseStatsRange(rangeStr)
+	if !ok {
+		rangeStr = DefaultStatsRange
+		duration, _ = ParseStatsRange(rangeStr)
 	}
 
 	now := time.Now().UTC()
 	since := now.Add(-duration)
 
-	stats, err := LoadStats(stackID, since, now)
+	stats, err := LoadStats(ResolveStackID(stackID), since, now)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, "HISTORY_ERROR", err.Error())
 		return
@@ -874,7 +796,7 @@ func (s *Server) handleInsights(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	insights, err := ComputeInsights(stackID)
+	insights, err := ComputeInsights(ResolveStackID(stackID))
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, "INSIGHTS_ERROR", err.Error())
 		return

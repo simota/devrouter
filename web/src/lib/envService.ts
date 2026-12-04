@@ -1,25 +1,19 @@
+import { isNonEmptyString, isRecord, networkError, validationError, type LoadResult } from './loadResult';
 import { getStackEnv } from '../api/client';
 import type { EnvVarItem } from '../api/types';
 
-type Result<T> = { ok: true; value: T } | { ok: false; error: EnvLoadError };
-
-export type EnvLoadError = {
-  kind: 'network' | 'validation';
-  message: string;
-};
-
-export async function loadStackEnv(stackId: string): Promise<Result<EnvVarItem[]>> {
+export async function loadStackEnv(stackId: string): Promise<LoadResult<EnvVarItem[]>> {
   try {
     const raw = await getStackEnv(stackId);
     const parsed = parseEnvResponse(raw);
     if (!parsed.ok) return parsed;
     return { ok: true, value: parsed.value };
   } catch (error) {
-    return { ok: false, error: { kind: 'network', message: toErrorMessage(error, 'Failed to load environment variables') } };
+    return networkError(error, 'Failed to load environment variables');
   }
 }
 
-function parseEnvResponse(raw: unknown): Result<EnvVarItem[]> {
+function parseEnvResponse(raw: unknown): LoadResult<EnvVarItem[]> {
   if (!isRecord(raw)) {
     return validationError('Environment response is not an object');
   }
@@ -47,22 +41,4 @@ function parseEnvResponse(raw: unknown): Result<EnvVarItem[]> {
   }
 
   return { ok: true, value: items };
-}
-
-function validationError(message: string): Result<never> {
-  return { ok: false, error: { kind: 'validation', message } };
-}
-
-function toErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === 'string') return error;
-  return fallback;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
 }

@@ -21,10 +21,10 @@ type composeServiceStack struct {
 	Networks any `yaml:"networks"`
 }
 
+// LoadStackFromCompose builds the stack from the services of an absolute
+// composePath that carry devrouter.enabled=true. Warnings describe services
+// that will not be routed as expected.
 func LoadStackFromCompose(repoPath string, cfg Config, composePath string) (StackSpec, []string, error) {
-	if !filepath.IsAbs(composePath) {
-		composePath = filepath.Join(repoPath, composePath)
-	}
 	data, err := os.ReadFile(composePath)
 	if err != nil {
 		return StackSpec{}, nil, err
@@ -43,9 +43,6 @@ func LoadStackFromCompose(repoPath string, cfg Config, composePath string) (Stac
 	}
 	stackName = NormalizeName(stackName)
 	domain := cfg.Domain
-	if domain == "" {
-		domain = DefaultDomain
-	}
 
 	services := make([]ServiceSpec, 0)
 	warnings := make([]string, 0)
@@ -217,20 +214,10 @@ func assignLabel(labels map[string]string, item string) {
 }
 
 func isDevrouterEnabled(labels map[string]string) bool {
-	if len(labels) == 0 {
-		return false
-	}
-	value, ok := labels["devrouter.enabled"]
-	if !ok {
-		return false
-	}
-	return isTruthy(value)
+	return isTruthy(labels["devrouter.enabled"])
 }
 
 func devrouterKind(labels map[string]string) (string, bool) {
-	if len(labels) == 0 {
-		return "", false
-	}
 	value, ok := labels["devrouter.kind"]
 	if !ok {
 		return "", false
@@ -239,14 +226,7 @@ func devrouterKind(labels map[string]string) (string, bool) {
 }
 
 func isTraefikEnabled(labels map[string]string) bool {
-	if len(labels) == 0 {
-		return false
-	}
-	value, ok := labels["traefik.enable"]
-	if !ok {
-		return false
-	}
-	return isTruthy(value)
+	return isTruthy(labels["traefik.enable"])
 }
 
 func isTruthy(value string) bool {
@@ -258,15 +238,27 @@ func isTruthy(value string) bool {
 	}
 }
 
+// parseTraefikHost returns the first literal Host() of the service's Traefik
+// router rules. Routers are examined in label-key order, so a service with
+// several routers always reports the same host.
 func parseTraefikHost(labels map[string]string) string {
-	for key, value := range labels {
+	for _, key := range sortedLabelKeys(labels) {
 		if strings.HasPrefix(key, "traefik.http.routers.") && strings.HasSuffix(key, ".rule") {
-			if host := extractHostFromRule(value); host != "" {
+			if host := extractHostFromRule(labels[key]); host != "" {
 				return host
 			}
 		}
 	}
 	return ""
+}
+
+func sortedLabelKeys(labels map[string]string) []string {
+	keys := make([]string, 0, len(labels))
+	for key := range labels {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // hostRuleRe extracts literal Host(...) entries from Traefik rules so we can
@@ -291,14 +283,51 @@ func extractHostFromRule(rule string) string {
 	return ""
 }
 
+// parseTraefikPort returns the first valid load balancer port of the
+// service's Traefik services, examined in label-key order like
+// parseTraefikHost.
 func parseTraefikPort(labels map[string]string) int {
-	for key, value := range labels {
+	for _, key := range sortedLabelKeys(labels) {
 		if strings.HasSuffix(key, ".loadbalancer.server.port") {
-			port, err := strconv.Atoi(strings.TrimSpace(value))
+			port, err := strconv.Atoi(strings.TrimSpace(labels[key]))
 			if err == nil && port > 0 {
 				return port
 			}
 		}
 	}
 	return 0
+}
+
+// parseComposeEnvironment reads a Compose service's environment in either
+// syntax. In the mapping syntax a null value (`KEY:`) reads as "" and other
+// scalars are formatted as written; in the list syntax "KEY=VALUE" and a bare
+// "KEY" (value "") are accepted. Entries without a key are ignored.
+func parseComposeEnvironment(raw any) map[string]string {
+	env := map[string]string{}
+	set := func(key string, value any) {
+		if key == "" {
+			return
+		}
+		if value == nil {
+			env[key] = ""
+			return
+		}
+		env[key] = fmt.Sprint(value)
+	}
+	switch v := raw.(type) {
+	case map[string]any:
+		for key, value := range v {
+			set(key, value)
+		}
+	case map[any]any:
+		for key, value := range v {
+			set(fmt.Sprint(key), value)
+		}
+	case []any:
+		for _, item := range v {
+			key, value, _ := strings.Cut(strings.TrimSpace(fmt.Sprint(item)), "=")
+			set(key, value)
+		}
+	}
+	return env
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatClockTime } from '../lib/format';
   import { createEventDispatcher, afterUpdate, onMount, onDestroy } from 'svelte';
   import type { LogMessage } from '../api/types';
   import { notifications } from '../lib/notifications';
@@ -164,7 +165,8 @@
       notifications.error(
         'Error in Logs',
         `${service}: ${latestError.content.slice(0, 100)}`,
-        `log-error:${stackName}:${Date.now()}`
+        // One tag per stack and service, so repeated errors are throttled.
+        `log-error:${stackName}:${service}`
       );
     }
   }
@@ -179,16 +181,6 @@
     if (!logContainer) return;
     const { scrollTop, scrollHeight, clientHeight } = logContainer;
     autoScroll = scrollHeight - scrollTop - clientHeight < 50;
-  }
-
-  function formatTime(isoString: string): string {
-    const date = new Date(isoString);
-    return date.toLocaleTimeString('en-US', {
-      hour12: false,
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
   }
 
   function getLogTypeClass(log: { type: string; detectedLevel: string; isStackTrace: boolean }): string {
@@ -416,7 +408,7 @@
       {:else}
         {#each filteredLogs as log, i (i)}
           <div class="log-line {getLogTypeClass(log)}">
-            <span class="log-time">{formatTime(log.timestamp)}</span>
+            <span class="log-time">{formatClockTime(log.timestamp)}</span>
             {#if log.detectedLevel !== 'log' && !log.isStackTrace}
               <span class="log-level {log.detectedLevel}">{log.detectedLevel.toUpperCase()}</span>
             {/if}

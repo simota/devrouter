@@ -70,9 +70,14 @@ type LogMessage struct {
 
 // ServiceHealthStatus represents the health status of a service
 type ServiceHealthStatus struct {
-	Name           string `json:"name"`
-	Status         string `json:"status"`         // "healthy", "unhealthy", "unknown"
-	ContainerState string `json:"containerState"` // "running", "stopped", "exited", "not_found"
+	Name string `json:"name"`
+	// ComposeService is the Compose service key, the name that dependency
+	// graph nodes, env items and stats use.
+	ComposeService string `json:"composeService"`
+	Status         string `json:"status"` // "healthy", "unhealthy", "unknown"
+	// ContainerState is "running", another lowercase Docker container state
+	// such as "exited", "unknown", or "not_found" (see ContainerStateRunning).
+	ContainerState string `json:"containerState"`
 	URL            string `json:"url"`
 	Latency        int    `json:"latency"` // in milliseconds
 	CheckedAt      string `json:"checkedAt"`

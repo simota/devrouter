@@ -12,7 +12,7 @@ import (
 // ContainerStats represents resource usage statistics for a container
 type ContainerStats struct {
 	Name        string  `json:"name"`
-	Service     string  `json:"service"`
+	Service     string  `json:"service"` // Compose service key
 	CPUPercent  float64 `json:"cpuPercent"`
 	MemoryUsage int64   `json:"memoryUsage"` // bytes
 	MemoryLimit int64   `json:"memoryLimit"` // bytes
@@ -79,11 +79,13 @@ func GetStackStats(composePath string) (*StackStatsResponse, error) {
 		}, nil
 	}
 
-	// Extract container names
+	// Only running containers have resource usage to sample.
 	var containerNames []string
+	serviceByContainer := make(map[string]string, len(containersList))
 	for _, c := range containersList {
-		if c.Name != "" {
+		if c.Name != "" && strings.EqualFold(c.State, ContainerStateRunning) {
 			containerNames = append(containerNames, c.Name)
+			serviceByContainer[c.Name] = c.Service
 		}
 	}
 
@@ -101,13 +103,12 @@ func GetStackStats(composePath string) (*StackStatsResponse, error) {
 	args := []string{"stats", "--no-stream", "--format", format}
 	args = append(args, containerNames...)
 
-	// Optimized: Use DockerOutputBytes to avoid string allocation
 	statsOutput, err := DockerOutputBytes(args...)
 	if err != nil {
 		return nil, err
 	}
 
-	containers, err := parseDockerStats(statsOutput)
+	containers, err := parseDockerStats(statsOutput, serviceByContainer)
 	if err != nil {
 		return nil, err
 	}
@@ -125,9 +126,12 @@ func GetStackStats(composePath string) (*StackStatsResponse, error) {
 	}, nil
 }
 
-func parseDockerStats(output []byte) ([]ContainerStats, error) {
+// parseDockerStats parses `docker stats` output in the tab-separated format
+// requested by GetStackStats. serviceByContainer maps container names to their
+// Compose service keys, as `docker compose ps` reports them; container names
+// cannot be split reliably because project names may contain dashes.
+func parseDockerStats(output []byte, serviceByContainer map[string]string) ([]ContainerStats, error) {
 	var containers []ContainerStats
-	// Optimized: Use bytes.Split to avoid creating many string copies
 	lines := bytes.Split(bytes.TrimSpace(output), []byte("\n"))
 	for _, line := range lines {
 		line = bytes.TrimSpace(line)
@@ -152,7 +156,7 @@ func parseDockerStats(output []byte) ([]ContainerStats, error) {
 		name := string(parts[0])
 		stats := ContainerStats{
 			Name:       name,
-			Service:    extractServiceName(name),
+			Service:    serviceByContainer[name],
 			CPUPercent: parsePercent(parts[1]),
 			MemPercent: parsePercent(parts[3]),
 			NetIO:      string(parts[4]),
@@ -161,7 +165,6 @@ func parseDockerStats(output []byte) ([]ContainerStats, error) {
 		}
 
 		// Parse memory usage (e.g., "100MiB / 8GiB")
-		// Optimized: Use bytes.Cut to avoid allocating a slice for split parts
 		if before, after, found := bytes.Cut(parts[2], []byte(" / ")); found {
 			stats.MemoryUsage = parseBytes(before)
 			stats.MemoryLimit = parseBytes(after)
@@ -211,27 +214,7 @@ func StreamStackStats(ctx context.Context, composePath string, interval time.Dur
 	return ch
 }
 
-// extractServiceName extracts the service name from a container name
-// Container names are typically in the format: project-service-1
-// Optimized: Avoids strings.Split allocation
-func extractServiceName(containerName string) string {
-	first := strings.Index(containerName, "-")
-	if first == -1 {
-		return containerName
-	}
-	last := strings.LastIndex(containerName, "-")
-
-	// If there are multiple parts (e.g. project-service-1),
-	// we want everything between first and last dash.
-	if last > first {
-		return containerName[first+1 : last]
-	}
-	// If only two parts (project-1), return the second part.
-	return containerName[first+1:]
-}
-
 // parsePercent parses a percentage string like "0.50%" to float64
-// Optimized: Takes []byte to minimize allocation
 func parsePercent(b []byte) float64 {
 	b = bytes.TrimSpace(b)
 	b = bytes.TrimSuffix(b, []byte("%"))
