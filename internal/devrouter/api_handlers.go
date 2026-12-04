@@ -43,6 +43,36 @@ func (s *Server) writeError(w http.ResponseWriter, status int, code, message str
 	s.writeJSON(w, status, APIError{Code: code, Message: message})
 }
 
+// lookupStack finds a registered stack by ID or name. When it returns false it
+// has already written the error response.
+func (s *Server) lookupStack(w http.ResponseWriter, stackID string) (StackRecord, bool) {
+	reg, err := LoadRegistry()
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
+		return StackRecord{}, false
+	}
+	stack, ok := FindStack(reg, stackID)
+	if !ok {
+		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
+		return StackRecord{}, false
+	}
+	return stack, true
+}
+
+// watchKey returns the stack ID that watchers are registered under for a
+// route value holding a stack ID or name. Unknown values are returned as is,
+// so they simply match no watcher.
+func watchKey(stackRef string) string {
+	reg, err := LoadRegistry()
+	if err != nil {
+		return stackRef
+	}
+	if stack, ok := FindStack(reg, stackRef); ok {
+		return stack.ID
+	}
+	return stackRef
+}
+
 // handleListStacks returns a list of all stacks
 func (s *Server) handleListStacks(w http.ResponseWriter, r *http.Request) {
 	reg, err := LoadRegistry()
@@ -70,15 +100,8 @@ func (s *Server) handleGetStack(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
+	stack, ok := s.lookupStack(w, stackID)
 	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
 		return
 	}
 
@@ -129,15 +152,8 @@ func (s *Server) handleGetService(w http.ResponseWriter, r *http.Request) {
 	stackID := vars["stackID"]
 	serviceName := vars["serviceName"]
 
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
+	stack, ok := s.lookupStack(w, stackID)
 	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
 		return
 	}
 
@@ -165,15 +181,8 @@ func (s *Server) handleGetServiceURL(w http.ResponseWriter, r *http.Request) {
 	stackID := vars["stackID"]
 	serviceName := vars["serviceName"]
 
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
+	stack, ok := s.lookupStack(w, stackID)
 	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
 		return
 	}
 
@@ -212,15 +221,8 @@ func (s *Server) handleStackHealth(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
+	stack, ok := s.lookupStack(w, stackID)
 	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
 		return
 	}
 
@@ -353,15 +355,8 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
+	stack, ok := s.lookupStack(w, stackID)
 	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
 		return
 	}
 
@@ -382,15 +377,8 @@ func (s *Server) handleInitPreview(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
+	stack, ok := s.lookupStack(w, stackID)
 	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
 		return
 	}
 
@@ -425,15 +413,8 @@ func (s *Server) handleInitApply(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
+	stack, ok := s.lookupStack(w, stackID)
 	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
 		return
 	}
 
@@ -500,15 +481,8 @@ func (s *Server) handleGetEnv(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
+	stack, ok := s.lookupStack(w, stackID)
 	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
 		return
 	}
 
@@ -635,116 +609,62 @@ func parseEnvField(env interface{}) map[string]string {
 
 // handleRestartStack restarts all services in a stack
 func (s *Server) handleRestartStack(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	stackID := vars["stackID"]
-
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
-	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
-		return
-	}
-
-	if err := ComposeRestart(stack.ComposeFilePath, ""); err != nil {
-		s.writeError(w, http.StatusInternalServerError, "RESTART_ERROR", err.Error())
-		return
-	}
-
-	s.writeJSON(w, http.StatusOK, MessageResponse{Message: "stack restarted: " + stackID})
+	s.restart(w, r, false)
 }
 
 // handleRestartService restarts a specific service in a stack
 func (s *Server) handleRestartService(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	stackID := vars["stackID"]
-	serviceName := vars["serviceName"]
-
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
-	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
-		return
-	}
-
-	svc, ok := FindService(stack, serviceName)
-	if !ok {
-		s.writeError(w, http.StatusNotFound, "SERVICE_NOT_FOUND", "service not found: "+serviceName)
-		return
-	}
-
-	if err := ComposeRestart(stack.ComposeFilePath, svc.ComposeService); err != nil {
-		s.writeError(w, http.StatusInternalServerError, "RESTART_ERROR", err.Error())
-		return
-	}
-
-	s.writeJSON(w, http.StatusOK, MessageResponse{Message: "service restarted: " + serviceName})
+	s.restart(w, r, false)
 }
 
 // handleBuildRestartStack rebuilds and restarts all services in a stack
 func (s *Server) handleBuildRestartStack(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	stackID := vars["stackID"]
-
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
-	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
-		return
-	}
-
-	if err := ComposeBuildRestart(stack.ComposeFilePath, ""); err != nil {
-		s.writeError(w, http.StatusInternalServerError, "BUILD_RESTART_ERROR", err.Error())
-		return
-	}
-
-	s.writeJSON(w, http.StatusOK, MessageResponse{Message: "stack rebuilt and restarted: " + stackID})
+	s.restart(w, r, true)
 }
 
 // handleBuildRestartService rebuilds and restarts a specific service in a stack
 func (s *Server) handleBuildRestartService(w http.ResponseWriter, r *http.Request) {
+	s.restart(w, r, true)
+}
+
+// restart serves the four restart routes. The serviceName route variable is
+// empty for the stack-wide routes.
+func (s *Server) restart(w http.ResponseWriter, r *http.Request, build bool) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 	serviceName := vars["serviceName"]
 
-	reg, err := LoadRegistry()
+	stack, ok := s.lookupStack(w, stackID)
+	if !ok {
+		return
+	}
+	if serviceName != "" {
+		if _, ok := FindService(stack, serviceName); !ok {
+			s.writeError(w, http.StatusNotFound, "SERVICE_NOT_FOUND", "service not found: "+serviceName)
+			return
+		}
+	}
+
+	err := Restart(stack, RestartOptions{Service: serviceName, Build: build, Trigger: RestartTriggerManual})
 	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
+		code := "RESTART_ERROR"
+		if build {
+			code = "BUILD_RESTART_ERROR"
+		}
+		s.writeError(w, http.StatusInternalServerError, code, err.Error())
 		return
 	}
 
-	stack, ok := FindStack(reg, stackID)
-	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
-		return
+	message := "restarted: "
+	if build {
+		message = "rebuilt and restarted: "
 	}
-
-	svc, ok := FindService(stack, serviceName)
-	if !ok {
-		s.writeError(w, http.StatusNotFound, "SERVICE_NOT_FOUND", "service not found: "+serviceName)
-		return
+	if serviceName != "" {
+		message = "service " + message + serviceName
+	} else {
+		message = "stack " + message + stackID
 	}
-
-	if err := ComposeBuildRestart(stack.ComposeFilePath, svc.ComposeService); err != nil {
-		s.writeError(w, http.StatusInternalServerError, "BUILD_RESTART_ERROR", err.Error())
-		return
-	}
-
-	s.writeJSON(w, http.StatusOK, MessageResponse{Message: "service rebuilt and restarted: " + serviceName})
+	s.writeJSON(w, http.StatusOK, MessageResponse{Message: message})
 }
 
 // handleStackStats returns resource usage statistics for a stack
@@ -752,15 +672,8 @@ func (s *Server) handleStackStats(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
+	stack, ok := s.lookupStack(w, stackID)
 	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
 		return
 	}
 
@@ -799,15 +712,8 @@ func (s *Server) handleStackDependencies(w http.ResponseWriter, r *http.Request)
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
+	stack, ok := s.lookupStack(w, stackID)
 	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
 		return
 	}
 
@@ -826,7 +732,7 @@ func (s *Server) handleWatchStatus(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	status := GetWatchStatus(stackID)
+	status := GetWatchStatus(watchKey(stackID))
 	if status == nil {
 		s.writeJSON(w, http.StatusOK, WatchStatus{
 			Enabled:  false,
@@ -843,24 +749,17 @@ func (s *Server) handleStartWatch(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	reg, err := LoadRegistry()
-	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, "REGISTRY_ERROR", err.Error())
-		return
-	}
-
-	stack, ok := FindStack(reg, stackID)
+	stack, ok := s.lookupStack(w, stackID)
 	if !ok {
-		s.writeError(w, http.StatusNotFound, "STACK_NOT_FOUND", "stack not found: "+stackID)
 		return
 	}
 
 	// Parse watch config from request body (optional)
-	var config WatchConfig
+	var requested WatchConfig
 	if r.Body != nil {
 		r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodySize)
 		decoder := json.NewDecoder(r.Body)
-		if err := decoder.Decode(&config); err != nil && !errors.Is(err, io.EOF) {
+		if err := decoder.Decode(&requested); err != nil && !errors.Is(err, io.EOF) {
 			s.writeError(w, http.StatusBadRequest, "WATCH_REQUEST_INVALID", err.Error())
 			return
 		}
@@ -875,21 +774,20 @@ func (s *Server) handleStartWatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	config.Enabled = true
-
-	// Set default rules if none provided
-	if len(config.Rules) == 0 {
-		config.Rules = []WatchRule{
-			{Pattern: "*.go", Action: watchActionRestart},
-			{Pattern: "*.ts", Action: watchActionRestart},
-			{Pattern: "*.tsx", Action: watchActionRestart},
-			{Pattern: "*.js", Action: watchActionRestart},
-			{Pattern: "*.jsx", Action: watchActionRestart},
-			{Pattern: "*.py", Action: watchActionRestart},
-		}
+	if err := requested.Validate(); err != nil {
+		s.writeError(w, http.StatusBadRequest, "WATCH_REQUEST_INVALID", err.Error())
+		return
 	}
 
-	if err := StartWatching(stackID, stack.RepoPath, stack.ComposeFilePath, stack.Services, config); err != nil {
+	// Rules and debounce not set by the request come from the stack's
+	// devrouter.yaml, then from the built-in defaults.
+	cfg, err := LoadStackConfig(stack)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "CONFIG_ERROR", err.Error())
+		return
+	}
+
+	if err := StartWatching(stack, cfg.Watch.withRequest(requested)); err != nil {
 		s.writeError(w, http.StatusInternalServerError, "WATCH_ERROR", err.Error())
 		return
 	}
@@ -902,7 +800,7 @@ func (s *Server) handleStopWatch(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	StopWatching(stackID)
+	StopWatching(watchKey(stackID))
 	s.writeJSON(w, http.StatusOK, MessageResponse{Message: "watching stopped for " + stackID})
 }
 

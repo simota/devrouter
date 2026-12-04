@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -45,15 +46,26 @@ func NewServer(cfg ServerConfig) *Server {
 
 // Start starts the HTTP server
 func (s *Server) Start() error {
-	// Run initial sync
-	SyncRegistry()
-
-	// Start background sync (every 30 seconds)
+	// Sync now and every 30 seconds. Each pass also starts the watchers that
+	// devrouter.yaml enables for newly started stacks.
+	watches := newWatchReconciler()
+	syncState := func() {
+		if err := SyncRegistry(); err != nil {
+			log.Printf("Registry sync failed: %v", err)
+		}
+		reg, err := LoadRegistry()
+		if err != nil {
+			log.Printf("Watch reconcile skipped: %v", err)
+			return
+		}
+		watches.reconcile(reg)
+	}
+	syncState()
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
-			SyncRegistry()
+			syncState()
 		}
 	}()
 

@@ -17,14 +17,7 @@ func TestStartWatchRequestValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := NewServer(ServerConfig{}).setupRoutes()
-	defaultRules := []WatchRule{
-		{Pattern: "*.go", Action: watchActionRestart},
-		{Pattern: "*.ts", Action: watchActionRestart},
-		{Pattern: "*.tsx", Action: watchActionRestart},
-		{Pattern: "*.js", Action: watchActionRestart},
-		{Pattern: "*.jsx", Action: watchActionRestart},
-		{Pattern: "*.py", Action: watchActionRestart},
-	}
+	defaultRules := defaultWatchRules()
 	tests := []struct {
 		name         string
 		body         string
@@ -50,6 +43,11 @@ func TestStartWatchRequestValidation(t *testing.T) {
 		{name: "malformed JSON", body: "{", invalid: true},
 		{name: "invalid rules type", body: `{"rules":"invalid"}`, invalid: true},
 		{name: "invalid debounce type", body: `{"debounce":"500ms"}`, invalid: true},
+		{name: "unknown action", body: `{"rules":[{"pattern":"*.go","action":"reload"}]}`, invalid: true},
+		{name: "missing action", body: `{"rules":[{"pattern":"*.go"}]}`, invalid: true},
+		{name: "empty pattern", body: `{"rules":[{"pattern":" ","action":"restart"}]}`, invalid: true},
+		{name: "malformed pattern", body: `{"rules":[{"pattern":"[","action":"restart"}]}`, invalid: true},
+		{name: "negative debounce", body: `{"debounce":-1}`, invalid: true},
 		{name: "multiple JSON values", body: "{} {}", invalid: true},
 		{name: "trailing null", body: "{} null", invalid: true},
 		{name: "trailing invalid data", body: "{} invalid", invalid: true},
@@ -68,7 +66,7 @@ func TestStartWatchRequestValidation(t *testing.T) {
 					t.Cleanup(func() { StopWatching(stack.ID) })
 					var original *StackWatcher
 					if existing {
-						if err := StartWatching(stack.ID, stack.RepoPath, "", nil, WatchConfig{
+						if err := StartWatching(stack, WatchConfig{
 							Enabled: true,
 							Rules:   []WatchRule{{Pattern: "*", Action: watchActionIgnore}},
 						}); err != nil {

@@ -233,23 +233,48 @@ Any other `devrouter.kind` value is warned about and treated as an HTTP service.
 
 ### File Watching
 
-Auto-restart services on file changes:
+Auto-restart services on file changes while `devrouter ui` is running:
 
 ```yaml
 watch:
-  enabled: true
-  debounce: 500ms
-  rules:
-    - pattern: "*.ts"
-      action: restart
+  enabled: true      # start watching automatically after each `devrouter up`
+  debounce: 500ms    # Go duration string; default 500ms
+  rules:             # first matching rule wins
+    - pattern: "*.md"
+      action: ignore
+    - pattern: "apps/web/**/*.ts"
+      action: restart      # restart the service whose workspace contains the file
     - pattern: "*.go"
-      action: restart
+      action: restart-all  # restart every service of the stack
 ```
 
+Only the Web UI server watches files. With `enabled: true` it starts watching a
+stack within one sync interval (30 seconds) of the stack's `devrouter up`, and
+restarts the watcher with the `devrouter.yaml` settings after every later `up`
+(replacing rules given to a watcher started through the API). A watcher stopped
+in the UI stays stopped until the stack's next `up`, and watchers stop when their
+stack is removed with `devrouter down`. Open watch event streams keep receiving
+events when a watcher is replaced. Without `enabled: true`, the **Start** button in
+the UI uses the same `debounce` and `rules`. When no rules are configured,
+`*.go`, `*.ts`, `*.tsx`, `*.js`, `*.jsx` and `*.py` restart their service.
+
+The watch settings are read from the `devrouter.yaml` the stack was started
+with (`--config` is remembered in the registry). An invalid `watch` section
+(unknown action, empty or malformed pattern, negative or unparsable debounce)
+is a configuration error: every command that reads the file (`up`, `doctor`,
+`daemon up --config`) rejects it, and the UI retries on each sync until it is
+fixed.
+
+Restarts from the UI and from file changes are recorded in the stack history
+(`devrouter history <stack>`) with the trigger `manual` or `file-change`.
+
 The Web UI's `POST /api/stacks/{stackID}/watch/start` endpoint accepts an optional
-JSON configuration with a 1 MiB request-body limit. Malformed JSON, invalid field
-types, extra JSON values, and oversized bodies return HTTP 400 before changing
-any watcher. An existing watcher keeps running if a request is rejected.
+JSON configuration with a 1 MiB request-body limit. `rules` and `debounce`
+(integer nanoseconds) given in the request replace the configured values; fields
+it omits keep the `devrouter.yaml` values. Malformed JSON, invalid field types,
+invalid rules, extra JSON values, and oversized bodies return HTTP 400 before
+changing any watcher; an unreadable `devrouter.yaml` returns HTTP 500 with
+`CONFIG_ERROR`. An existing watcher keeps running if a request is rejected.
 
 ### AI-Assisted Configuration
 
@@ -285,6 +310,12 @@ tls:
   keyFile: ~/.devrouter/certs/localtest.me-key.pem
 ```
 
+Relative `certFile`/`keyFile` paths are resolved against the directory that
+contains the `devrouter.yaml`, so `devrouter up`, `devrouter doctor` and
+`devrouter daemon up --config` find the same files from any working directory.
+`~` expands to your home directory. `devrouter doctor` reports a missing
+certificate as an error, because `devrouter up` refuses to start with it.
+
 ## How It Works
 
 ```
@@ -317,7 +348,12 @@ operations on the same stack are not serialized end to end, and registry
 conflict detection does not roll back Docker changes or guarantee that the
 registry and Docker are always in agreement.
 
-The optional `revision` field is compatible with existing version-1 registry
+Each stack record also stores the absolute `configPath` of the `devrouter.yaml`
+it was started with (omitted when the built-in defaults were used); the Web UI
+reads the watch settings from it. Records written by older versions lack the
+field until the stack's next `up`; until then `<repoPath>/devrouter.yaml` is used.
+
+The optional `revision` and `configPath` fields are compatible with existing version-1 registry
 files; no migration is required. Restart all DevRouter CLI/UI processes on the
 updated version to obtain these guarantees: older versions do not participate
 in locking. Registry storage must support advisory file locks and atomic
@@ -376,8 +412,10 @@ Contributions are welcome! Please feel free to submit issues and pull requests.
 
 ### Local validation
 
-Build the frontend before running Go checks, because the Go binary embeds its
-generated assets:
+`go build ./...`, `go vet ./...` and `go test ./...` work on a fresh clone: the
+committed `internal/devrouter/web/dist/.keep` satisfies the asset embed, and a
+binary built that way answers UI requests with HTTP 503. Build the frontend
+before producing a binary you want to use, and before the full validation:
 
 ```bash
 cd web
@@ -395,6 +433,16 @@ the race detector, and builds on both Go 1.20 and the current stable Go release
 on Linux, plus the stable Go release on macOS.
 The log-stream regression tests use a temporary fake Docker executable and real
 WebSocket connections, so they do not require a Docker daemon.
+
+### Changing configuration behavior
+
+`LoadConfig` (`internal/devrouter/config.go`) is the only code that interprets
+`devrouter.yaml`: it resolves relative paths and validates sections, and every
+command and the Web UI consume its result. `Up` and `Doctor` then run the same
+steps (`NormalizeTLSConfig`, `resolveStackComposePath`, `loadStackSpec`), so a
+rule added there is enforced by `up` and reported by `doctor` alike. Restarts
+from the UI and the file watcher both go through `Restart` (`ops.go`). Tests that
+need Docker use the fake executable in `registry_concurrency_test.go`.
 
 ### Submitting changes
 

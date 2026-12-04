@@ -7,7 +7,6 @@ import (
 	"net"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -355,19 +354,12 @@ func runDaemon(args []string) int {
 		}
 		cfg := devrouter.DefaultConfig()
 		if *configPath != "" {
-			absConfigPath, err := filepath.Abs(*configPath)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "error:", err)
-				return 1
-			}
-			configDir := filepath.Dir(absConfigPath)
-			loaded, _, err := devrouter.LoadConfig(configDir, absConfigPath)
+			loaded, _, err := devrouter.LoadConfig("", *configPath)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "error:", err)
 				return 1
 			}
 			cfg = loaded
-			cfg.TLS = resolveTLSRelativePaths(configDir, cfg.TLS)
 		}
 		if err := devrouter.DaemonUp(devrouter.DaemonOptions{TLS: cfg.TLS}); err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
@@ -386,16 +378,6 @@ func runDaemon(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: unknown daemon command: %s\n", sub)
 		return 1
 	}
-}
-
-func resolveTLSRelativePaths(baseDir string, cfg devrouter.TLSConfig) devrouter.TLSConfig {
-	if cfg.CertFile != "" && !filepath.IsAbs(cfg.CertFile) && !strings.HasPrefix(cfg.CertFile, "~") {
-		cfg.CertFile = filepath.Join(baseDir, cfg.CertFile)
-	}
-	if cfg.KeyFile != "" && !filepath.IsAbs(cfg.KeyFile) && !strings.HasPrefix(cfg.KeyFile, "~") {
-		cfg.KeyFile = filepath.Join(baseDir, cfg.KeyFile)
-	}
-	return cfg
 }
 
 func printDoctorReport(report devrouter.DoctorReport) {

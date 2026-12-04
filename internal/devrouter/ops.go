@@ -32,39 +32,30 @@ func Up(repoPath string, opts UpOptions) (StackRecord, []string, error) {
 	if err != nil {
 		return StackRecord{}, nil, err
 	}
-	cfg, _, err := LoadConfig(repoPath, opts.ConfigPath)
+	// doctor runs the same resolution steps; keep the two in step.
+	cfg, configPath, err := LoadConfig(repoPath, opts.ConfigPath)
 	if err != nil {
 		return StackRecord{}, nil, err
 	}
 	if opts.Domain != "" {
 		cfg.Domain = opts.Domain
 	}
-	if cfg.TLS.Enabled {
-		normalizedTLS, err := NormalizeTLSConfig(cfg.TLS)
-		if err != nil {
-			return StackRecord{}, nil, err
-		}
-		cfg.TLS = normalizedTLS
-	}
-	scheme := SchemeForTLS(cfg.TLS)
-	composePath, useCompose, err := resolveComposeForUp(repoPath, cfg, opts)
+	cfg.TLS, err = NormalizeTLSConfig(cfg.TLS)
 	if err != nil {
 		return StackRecord{}, nil, err
 	}
-	var stack StackSpec
-	var warnings []string
-	source := "generated"
-	if useCompose {
-		stack, warnings, err = LoadStackFromCompose(repoPath, cfg, composePath)
-		if err != nil {
-			return StackRecord{}, nil, err
-		}
-		source = "compose"
-	} else {
-		stack, err = DiscoverStack(repoPath, cfg)
-		if err != nil {
-			return StackRecord{}, nil, err
-		}
+	scheme := SchemeForTLS(cfg.TLS)
+	composePath, err := resolveStackComposePath(repoPath, cfg, opts.ComposePath)
+	if err != nil {
+		return StackRecord{}, nil, err
+	}
+	stack, warnings, err := loadStackSpec(repoPath, cfg, composePath)
+	if err != nil {
+		return StackRecord{}, nil, err
+	}
+	source := "compose"
+	if composePath == "" {
+		source = "generated"
 		composePath, err = WriteCompose(stack, cfg.TLS)
 		if err != nil {
 			return StackRecord{}, nil, err
@@ -100,6 +91,7 @@ func Up(repoPath string, opts UpOptions) (StackRecord, []string, error) {
 	}
 	record := StackRecordFromSpec(stack, composePath, source, scheme)
 	record.Revision = revision
+	record.ConfigPath = configPath
 	if err := updateRegistry(func(current *Registry) (bool, error) {
 		*current = UpsertStack(*current, record)
 		return true, nil
@@ -115,6 +107,39 @@ func Up(repoPath string, opts UpOptions) (StackRecord, []string, error) {
 	_ = RecordStackUp(record.ID, record.Name, serviceNames)
 
 	return record, warnings, nil
+}
+
+// resolveStackComposePath returns the absolute Compose file that defines the
+// stack's services, or "" when they are discovered from workspaces and a
+// Compose file is generated. override (the --compose flag) wins over the
+// configuration's compose field; relative paths are relative to repoPath.
+func resolveStackComposePath(repoPath string, cfg Config, override string) (string, error) {
+	composePath := override
+	if composePath == "" {
+		composePath = cfg.Compose
+	}
+	if composePath == "" {
+		return "", nil
+	}
+	if !filepath.IsAbs(composePath) {
+		composePath = filepath.Join(repoPath, composePath)
+	}
+	composePath = filepath.Clean(composePath)
+	if _, err := os.Stat(composePath); err != nil {
+		return "", err
+	}
+	return composePath, nil
+}
+
+// loadStackSpec builds the stack from composePath, or from the repository's
+// workspaces when composePath is "". Warnings describe Compose services that
+// will not be routed as expected.
+func loadStackSpec(repoPath string, cfg Config, composePath string) (StackSpec, []string, error) {
+	if composePath != "" {
+		return LoadStackFromCompose(repoPath, cfg, composePath)
+	}
+	stack, err := DiscoverStack(repoPath, cfg)
+	return stack, nil, err
 }
 
 func Down(opts DownOptions) (StackRecord, error) {
@@ -162,6 +187,51 @@ func Down(opts DownOptions) (StackRecord, error) {
 	_ = RecordStackDown(stack.ID, stack.Name, upSince)
 
 	return stack, nil
+}
+
+// Restart triggers recorded in the history.
+const (
+	RestartTriggerManual     = "manual"
+	RestartTriggerFileChange = "file-change"
+)
+
+type RestartOptions struct {
+	// Service is a service name; "" restarts every service of the stack.
+	Service string
+	// Build rebuilds images and recreates the containers.
+	Build   bool
+	Trigger string
+}
+
+// Restart restarts services of a registered stack and records the restart in
+// the history. The Web UI and the file watcher both restart through here.
+func Restart(stack StackRecord, opts RestartOptions) error {
+	composeService := ""
+	historyService := "*" // the history's marker for "all services"
+	if opts.Service != "" {
+		service, ok := FindService(stack, opts.Service)
+		if !ok {
+			return fmt.Errorf("service not found: %s", opts.Service)
+		}
+		if service.ComposeService == "" {
+			// An empty name would make Compose restart every service.
+			return fmt.Errorf("service %s has no compose service name", service.Name)
+		}
+		composeService = service.ComposeService
+		historyService = service.Name
+	}
+	var err error
+	if opts.Build {
+		err = ComposeBuildRestart(stack.ComposeFilePath, composeService)
+	} else {
+		err = ComposeRestart(stack.ComposeFilePath, composeService)
+	}
+	if err != nil {
+		return err
+	}
+	// History is best effort, as for up and down: the restart itself succeeded.
+	_ = RecordServiceRestart(stack.ID, stack.Name, historyService, opts.Trigger)
+	return nil
 }
 
 func List() (Registry, error) {
@@ -249,23 +319,6 @@ func Exec(target string, command []string, opts ExecOptions) error {
 		return errors.New("command is required after --")
 	}
 	return ComposeExec(stack.ComposeFilePath, service.ComposeService, command, opts)
-}
-
-func resolveComposeForUp(repoPath string, cfg Config, opts UpOptions) (string, bool, error) {
-	composePath := opts.ComposePath
-	if composePath == "" {
-		composePath = cfg.Compose
-	}
-	if composePath == "" {
-		return "", false, nil
-	}
-	if !filepath.IsAbs(composePath) {
-		composePath = filepath.Join(repoPath, composePath)
-	}
-	if _, err := os.Stat(composePath); err != nil {
-		return "", false, err
-	}
-	return composePath, true, nil
 }
 
 func resolveStack(reg Registry, target string) (StackRecord, error) {
