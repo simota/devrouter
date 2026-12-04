@@ -2,6 +2,7 @@ package devrouter
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -23,11 +24,70 @@ const (
 	watchEventDeleted  = "deleted"
 )
 
-// WatchConfig holds file watching configuration
+// WatchConfig holds file watching configuration. The same type is read from
+// the watch section of devrouter.yaml and from the watch start API.
+//
+// Debounce is written as a duration string such as "500ms" in YAML and as
+// integer nanoseconds in JSON; zero means defaultWatchDebounce.
 type WatchConfig struct {
+	// Enabled in devrouter.yaml makes `devrouter ui` start watching a stack
+	// after each `devrouter up`.
 	Enabled  bool          `yaml:"enabled" json:"enabled"`
 	Debounce time.Duration `yaml:"debounce" json:"debounce"`
-	Rules    []WatchRule   `yaml:"rules" json:"rules"`
+	// Rules are matched in order; the first match decides the action. With no
+	// rules, defaultWatchRules apply.
+	Rules []WatchRule `yaml:"rules" json:"rules"`
+}
+
+const defaultWatchDebounce = 500 * time.Millisecond
+
+func defaultWatchRules() []WatchRule {
+	return []WatchRule{
+		{Pattern: "*.go", Action: watchActionRestart},
+		{Pattern: "*.ts", Action: watchActionRestart},
+		{Pattern: "*.tsx", Action: watchActionRestart},
+		{Pattern: "*.js", Action: watchActionRestart},
+		{Pattern: "*.jsx", Action: watchActionRestart},
+		{Pattern: "*.py", Action: watchActionRestart},
+	}
+}
+
+// Validate rejects settings the watcher would otherwise ignore silently.
+func (c WatchConfig) Validate() error {
+	if c.Debounce < 0 {
+		return fmt.Errorf("debounce must not be negative: %s", c.Debounce)
+	}
+	for i, rule := range c.Rules {
+		if strings.TrimSpace(rule.Pattern) == "" {
+			return fmt.Errorf("rules[%d]: pattern is required", i)
+		}
+		if _, err := filepath.Match(rule.Pattern, ""); err != nil {
+			return fmt.Errorf("rules[%d]: invalid pattern %q: %w", i, rule.Pattern, err)
+		}
+		switch rule.Action {
+		case watchActionRestart, watchActionRestartAll, watchActionIgnore:
+		default:
+			return fmt.Errorf("rules[%d]: action %q must be %s, %s or %s",
+				i, rule.Action, watchActionRestart, watchActionRestartAll, watchActionIgnore)
+		}
+	}
+	return nil
+}
+
+// withRequest applies the fields a watch start request sets on top of the
+// stack's configured settings, fills defaults, and enables watching.
+func (c WatchConfig) withRequest(req WatchConfig) WatchConfig {
+	if len(req.Rules) > 0 {
+		c.Rules = req.Rules
+	}
+	if req.Debounce != 0 {
+		c.Debounce = req.Debounce
+	}
+	if len(c.Rules) == 0 {
+		c.Rules = defaultWatchRules()
+	}
+	c.Enabled = true
+	return c
 }
 
 // WatchRule defines a pattern and action for file changes
@@ -57,9 +117,9 @@ type WatchStatus struct {
 
 // StackWatcher watches files for a specific stack
 type StackWatcher struct {
-	stackID         string
-	repoPath        string
-	composePath     string
+	// stack is the registry record the watcher was started for. A new `up`
+	// gives the stack a new revision and the UI server restarts the watcher.
+	stack           StackRecord
 	config          WatchConfig
 	watcher         *fsnotify.Watcher
 	mu              sync.RWMutex
@@ -67,38 +127,54 @@ type StackWatcher struct {
 	maxEvents       int
 	debounceMap     map[string]*time.Timer
 	debounceMu      sync.Mutex
-	subscribers     map[chan WatchEvent]bool
-	subMu           sync.RWMutex
 	stopCh          chan struct{}
 	running         bool
 	serviceMatchers []serviceMatcher
 }
 
-// Global watcher registry
+// Global watcher registry. Every access to a stack's entry is keyed by the
+// stack ID, never by a name.
 var (
 	watcherRegistry   = make(map[string]*StackWatcher)
 	watcherRegistryMu sync.RWMutex
 )
 
+// Watch event subscriptions belong to the stack, not to a watcher instance,
+// so open streams keep receiving events when a watcher is replaced (a new
+// `up`, or a start request with different rules).
+var (
+	watchSubscribers   = make(map[string]map[chan WatchEvent]struct{})
+	watchSubscribersMu sync.Mutex
+)
+
+func publishWatchEvent(stackID string, event WatchEvent) {
+	watchSubscribersMu.Lock()
+	defer watchSubscribersMu.Unlock()
+	for ch := range watchSubscribers[stackID] {
+		select {
+		case ch <- event:
+		default:
+			// Subscriber is not keeping up; drop the event for it.
+		}
+	}
+}
+
 // NewStackWatcher creates a new file watcher for a stack
-func NewStackWatcher(stackID, repoPath, composePath string, services []ServiceRecord, config WatchConfig) (*StackWatcher, error) {
+func NewStackWatcher(stack StackRecord, config WatchConfig) (*StackWatcher, error) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err
 	}
 
 	sw := &StackWatcher{
-		stackID:         stackID,
-		repoPath:        repoPath,
-		composePath:     composePath,
+		stack:           stack,
 		config:          config,
 		watcher:         watcher,
 		events:          make([]WatchEvent, 0),
 		maxEvents:       100,
 		debounceMap:     make(map[string]*time.Timer),
-		subscribers:     make(map[chan WatchEvent]bool),
 		stopCh:          make(chan struct{}),
-		serviceMatchers: buildServiceMatchers(services),
+		serviceMatchers: buildServiceMatchers(stack.Services),
 	}
 
 	return sw, nil
@@ -115,7 +191,7 @@ func (sw *StackWatcher) Start() error {
 	sw.mu.Unlock()
 
 	// Add directories to watch
-	err := filepath.Walk(sw.repoPath, func(path string, info os.FileInfo, err error) error {
+	err := filepath.Walk(sw.stack.RepoPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil // Skip inaccessible paths
 		}
@@ -163,23 +239,6 @@ func (sw *StackWatcher) Stop() {
 	sw.debounceMu.Unlock()
 }
 
-// Subscribe adds a subscriber for watch events
-func (sw *StackWatcher) Subscribe() chan WatchEvent {
-	ch := make(chan WatchEvent, 100)
-	sw.subMu.Lock()
-	sw.subscribers[ch] = true
-	sw.subMu.Unlock()
-	return ch
-}
-
-// Unsubscribe removes a subscriber
-func (sw *StackWatcher) Unsubscribe(ch chan WatchEvent) {
-	sw.subMu.Lock()
-	delete(sw.subscribers, ch)
-	close(ch)
-	sw.subMu.Unlock()
-}
-
 // GetStatus returns the current watch status
 func (sw *StackWatcher) GetStatus() WatchStatus {
 	sw.mu.RLock()
@@ -188,7 +247,7 @@ func (sw *StackWatcher) GetStatus() WatchStatus {
 	return WatchStatus{
 		Enabled:      sw.config.Enabled,
 		Watching:     sw.running,
-		RepoPath:     sw.repoPath,
+		RepoPath:     sw.stack.RepoPath,
 		WatchedPaths: len(sw.watcher.WatchList()),
 		RecentEvents: append([]WatchEvent{}, sw.events...),
 		Rules:        sw.config.Rules,
@@ -209,7 +268,7 @@ func (sw *StackWatcher) eventLoop() {
 			if !ok {
 				return
 			}
-			log.Printf("Watcher error for stack %s: %v", sw.stackID, err)
+			log.Printf("Watcher error for stack %s: %v", sw.stack.ID, err)
 		}
 	}
 }
@@ -221,7 +280,7 @@ func (sw *StackWatcher) handleEvent(event fsnotify.Event) {
 	}
 
 	// Get relative path
-	relPath, err := filepath.Rel(sw.repoPath, event.Name)
+	relPath, err := filepath.Rel(sw.stack.RepoPath, event.Name)
 	if err != nil {
 		relPath = event.Name
 	}
@@ -240,7 +299,7 @@ func (sw *StackWatcher) handleEvent(event fsnotify.Event) {
 
 	debounce := sw.config.Debounce
 	if debounce == 0 {
-		debounce = 500 * time.Millisecond
+		debounce = defaultWatchDebounce
 	}
 
 	sw.debounceMap[event.Name] = time.AfterFunc(debounce, func() {
@@ -285,16 +344,7 @@ func (sw *StackWatcher) processEvent(event fsnotify.Event, relPath string, rule 
 	}
 	sw.mu.Unlock()
 
-	// Notify subscribers
-	sw.subMu.RLock()
-	for ch := range sw.subscribers {
-		select {
-		case ch <- watchEvent:
-		default:
-			// Channel full, skip
-		}
-	}
-	sw.subMu.RUnlock()
+	publishWatchEvent(sw.stack.ID, watchEvent)
 
 	// Execute action if rule matched
 	if rule != nil && rule.Action != "" && rule.Action != watchActionIgnore {
@@ -313,46 +363,25 @@ func (sw *StackWatcher) findMatchingRule(path string) *WatchRule {
 }
 
 func (sw *StackWatcher) executeAction(action string, target *serviceMatcher) {
-	log.Printf("Executing action '%s' for stack %s", action, sw.stackID)
+	log.Printf("Executing action '%s' for stack %s", action, sw.stack.ID)
 
+	opts := RestartOptions{Trigger: RestartTriggerFileChange}
 	switch action {
 	case watchActionRestart:
 		if target == nil {
-			log.Printf("Watch restart skipped: no matching service for stack %s", sw.stackID)
+			log.Printf("Watch restart skipped: no matching service for stack %s", sw.stack.ID)
 			return
 		}
-		if target.composeService == "" {
-			log.Printf("Watch restart skipped: missing compose service for %s in stack %s", target.name, sw.stackID)
-			return
-		}
-		composePath := sw.composePath
-		if composePath == "" {
-			log.Printf("Watch restart skipped: missing compose path for stack %s", sw.stackID)
-			return
-		}
-		go func(serviceName, composeService string) {
-			if err := ComposeRestart(composePath, composeService); err != nil {
-				log.Printf("Failed to restart service %s in stack %s: %v", serviceName, sw.stackID, err)
-				return
-			}
-			// Record restart event
-			_ = RecordServiceRestart(sw.stackID, sw.stackID, serviceName, "file-change")
-		}(target.name, target.composeService)
+		opts.Service = target.name
 	case watchActionRestartAll:
-		composePath := sw.composePath
-		if composePath == "" {
-			log.Printf("Watch restart-all skipped: missing compose path for stack %s", sw.stackID)
-			return
-		}
-		go func() {
-			if err := ComposeRestart(composePath, ""); err != nil {
-				log.Printf("Failed to restart stack %s: %v", sw.stackID, err)
-				return
-			}
-			// Record restart event for all services
-			_ = RecordServiceRestart(sw.stackID, sw.stackID, "*", "file-change")
-		}()
+	default:
+		return
 	}
+	go func() {
+		if err := Restart(sw.stack, opts); err != nil {
+			log.Printf("Watch %s failed for stack %s: %v", action, sw.stack.ID, err)
+		}
+	}()
 }
 
 // matchGlob performs simple glob matching
@@ -401,38 +430,34 @@ func GetStackWatcher(stackID string) *StackWatcher {
 	return watcherRegistry[stackID]
 }
 
-// StartWatching starts file watching for a stack
-func StartWatching(stackID, repoPath, composePath string, services []ServiceRecord, config WatchConfig) error {
+// StartWatching starts (or replaces) the watcher for a registered stack.
+func StartWatching(stack StackRecord, config WatchConfig) error {
+	watcherRegistryMu.Lock()
+	defer watcherRegistryMu.Unlock()
+	return startWatchingLocked(stack, config)
+}
+
+func startWatchingLocked(stack StackRecord, config WatchConfig) error {
 	if !config.Enabled {
 		return nil
 	}
+	stopWatchingLocked(stack.ID)
 
-	watcherRegistryMu.Lock()
-	defer watcherRegistryMu.Unlock()
-
-	// Stop existing watcher if any
-	if existing, ok := watcherRegistry[stackID]; ok {
-		existing.Stop()
-		delete(watcherRegistry, stackID)
-	}
-
-	watcher, err := NewStackWatcher(stackID, repoPath, composePath, services, config)
+	watcher, err := NewStackWatcher(stack, config)
 	if err != nil {
 		return err
 	}
-
 	if err := watcher.Start(); err != nil {
+		watcher.Stop()
 		return err
 	}
-
-	watcherRegistry[stackID] = watcher
+	watcherRegistry[stack.ID] = watcher
 	return nil
 }
 
 type serviceMatcher struct {
-	name           string
-	composeService string
-	workspacePath  string
+	name          string
+	workspacePath string
 }
 
 func buildServiceMatchers(services []ServiceRecord) []serviceMatcher {
@@ -443,9 +468,8 @@ func buildServiceMatchers(services []ServiceRecord) []serviceMatcher {
 			continue
 		}
 		matchers = append(matchers, serviceMatcher{
-			name:           svc.Name,
-			composeService: svc.ComposeService,
-			workspacePath:  workspace,
+			name:          svc.Name,
+			workspacePath: workspace,
 		})
 	}
 
@@ -476,11 +500,86 @@ func pathHasPrefix(path, prefix string) bool {
 	return strings.HasPrefix(path, prefix+"/")
 }
 
+// watchReconciler keeps the UI server's watchers in line with the registry.
+// It is not safe for concurrent use; the server calls it from its sync loop.
+type watchReconciler struct {
+	// seen maps a stack ID to the revision already reconciled, so a watcher
+	// the user stopped stays stopped until the stack's next `up`.
+	seen map[string]string
+}
+
+func newWatchReconciler() *watchReconciler {
+	return &watchReconciler{seen: make(map[string]string)}
+}
+
+// reconcile handles each registered stack once per revision: it starts
+// watching when the stack's devrouter.yaml sets watch.enabled (replacing any
+// watcher started through the API), and otherwise restarts an existing
+// watcher with the new stack record and the same settings. A revision whose
+// configuration cannot be read or whose watcher fails to start is retried on
+// the next pass. Watchers of stacks no longer in the registry are stopped.
+func (wr *watchReconciler) reconcile(reg Registry) {
+	registered := make(map[string]bool, len(reg.Stacks))
+	for _, stack := range reg.Stacks {
+		registered[stack.ID] = true
+		if revision, ok := wr.seen[stack.ID]; ok && revision == stack.Revision {
+			continue
+		}
+		if err := reconcileStackWatcher(stack); err != nil {
+			log.Printf("Watch not started for stack %s: %v", stack.ID, err)
+			continue
+		}
+		wr.seen[stack.ID] = stack.Revision
+	}
+
+	for id := range wr.seen {
+		if !registered[id] {
+			delete(wr.seen, id)
+		}
+	}
+	watcherRegistryMu.Lock()
+	defer watcherRegistryMu.Unlock()
+	for id := range watcherRegistry {
+		if !registered[id] {
+			stopWatchingLocked(id)
+		}
+	}
+}
+
+// reconcileStackWatcher decides and applies one stack's watcher under the
+// registry lock, so a concurrent stop or start request is not overwritten
+// with a decision based on an older state.
+func reconcileStackWatcher(stack StackRecord) error {
+	cfg, err := LoadStackConfig(stack)
+	if err != nil {
+		return err
+	}
+
+	watcherRegistryMu.Lock()
+	defer watcherRegistryMu.Unlock()
+	existing := watcherRegistry[stack.ID]
+	var config WatchConfig
+	switch {
+	case existing != nil && existing.stack.Revision == stack.Revision:
+		return nil // already started for this revision through the API
+	case cfg.Watch.Enabled:
+		config = cfg.Watch.withRequest(WatchConfig{})
+	case existing != nil:
+		config = existing.config
+	default:
+		return nil
+	}
+	return startWatchingLocked(stack, config)
+}
+
 // StopWatching stops file watching for a stack
 func StopWatching(stackID string) {
 	watcherRegistryMu.Lock()
 	defer watcherRegistryMu.Unlock()
+	stopWatchingLocked(stackID)
+}
 
+func stopWatchingLocked(stackID string) {
 	if watcher, ok := watcherRegistry[stackID]; ok {
 		watcher.Stop()
 		delete(watcherRegistry, stackID)
@@ -501,21 +600,31 @@ func GetWatchStatus(stackID string) *WatchStatus {
 	return &status
 }
 
-// StreamWatchEvents streams watch events via a channel
+// StreamWatchEvents streams a stack's watch events. The channel is closed at
+// once when the stack is not being watched; otherwise it stays open, across
+// watcher replacements, until cleanup is called.
 func StreamWatchEvents(stackID string) (<-chan WatchEvent, func()) {
-	watcherRegistryMu.RLock()
-	watcher := watcherRegistry[stackID]
-	watcherRegistryMu.RUnlock()
-
-	if watcher == nil {
+	if GetStackWatcher(stackID) == nil {
 		ch := make(chan WatchEvent)
 		close(ch)
 		return ch, func() {}
 	}
 
-	ch := watcher.Subscribe()
+	ch := make(chan WatchEvent, 100)
+	watchSubscribersMu.Lock()
+	if watchSubscribers[stackID] == nil {
+		watchSubscribers[stackID] = make(map[chan WatchEvent]struct{})
+	}
+	watchSubscribers[stackID][ch] = struct{}{}
+	watchSubscribersMu.Unlock()
+
 	cleanup := func() {
-		watcher.Unsubscribe(ch)
+		watchSubscribersMu.Lock()
+		defer watchSubscribersMu.Unlock()
+		delete(watchSubscribers[stackID], ch)
+		if len(watchSubscribers[stackID]) == 0 {
+			delete(watchSubscribers, stackID)
+		}
 	}
 	return ch, cleanup
 }

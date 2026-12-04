@@ -104,6 +104,8 @@ func Doctor(repoPath string, opts DoctorOptions) (DoctorReport, error) {
 		})
 	}
 
+	// The steps below mirror Up, so a configuration doctor accepts is one up
+	// accepts. Each failing step is reported; later steps run when they can.
 	cfg, configPath, err := LoadConfig(repoPath, opts.ConfigPath)
 	if err != nil {
 		report.Checks = append(report.Checks, DoctorCheck{
@@ -124,17 +126,18 @@ func Doctor(repoPath string, opts DoctorOptions) (DoctorReport, error) {
 		report.Checks = append(report.Checks, DoctorCheck{
 			Level:   DoctorOK,
 			Name:    "config",
-			Message: fmt.Sprintf("%s", configPath),
+			Message: configPath,
 		})
 	}
 	if cfg.TLS.Enabled {
 		normalizedTLS, err := NormalizeTLSConfig(cfg.TLS)
 		if err != nil {
+			// up refuses to start with this TLS configuration.
 			report.Checks = append(report.Checks, DoctorCheck{
-				Level:   DoctorWarn,
+				Level:   DoctorError,
 				Name:    "tls",
 				Message: err.Error(),
-				Hint:    "mkcert で証明書を作成し、devrouter.yaml の tls.certFile/keyFile を設定してください",
+				Hint:    "mkcert で証明書を作成し、devrouter.yaml の tls.certFile/keyFile を設定してください (相対パスは devrouter.yaml のあるディレクトリが基準です)",
 			})
 		} else {
 			report.Checks = append(report.Checks, DoctorCheck{
@@ -145,7 +148,7 @@ func Doctor(repoPath string, opts DoctorOptions) (DoctorReport, error) {
 		}
 	}
 
-	composePath, useCompose, err := resolveComposeForDoctor(repoPath, cfg, opts)
+	composePath, err := resolveStackComposePath(repoPath, cfg, opts.ComposePath)
 	if err != nil {
 		report.Checks = append(report.Checks, DoctorCheck{
 			Level:   DoctorError,
@@ -154,41 +157,35 @@ func Doctor(repoPath string, opts DoctorOptions) (DoctorReport, error) {
 		})
 		return report, nil
 	}
-	if useCompose {
+	checkName := "discover"
+	if composePath != "" {
+		checkName = "compose"
 		report.Checks = append(report.Checks, DoctorCheck{
 			Level:   DoctorOK,
-			Name:    "compose",
+			Name:    checkName,
 			Message: composePath,
 		})
-		_, warnings, err := LoadStackFromCompose(repoPath, cfg, composePath)
-		if err != nil {
-			report.Checks = append(report.Checks, DoctorCheck{
-				Level:   DoctorError,
-				Name:    "compose",
-				Message: err.Error(),
-			})
-			return report, nil
-		}
-		for _, warning := range warnings {
-			report.Checks = append(report.Checks, DoctorCheck{
-				Level:   DoctorWarn,
-				Name:    "compose",
-				Message: warning,
-			})
-		}
-	} else {
-		stack, err := DiscoverStack(repoPath, cfg)
-		if err != nil {
-			report.Checks = append(report.Checks, DoctorCheck{
-				Level:   DoctorError,
-				Name:    "discover",
-				Message: err.Error(),
-			})
-			return report, nil
-		}
+	}
+	stack, warnings, err := loadStackSpec(repoPath, cfg, composePath)
+	if err != nil {
+		report.Checks = append(report.Checks, DoctorCheck{
+			Level:   DoctorError,
+			Name:    checkName,
+			Message: err.Error(),
+		})
+		return report, nil
+	}
+	for _, warning := range warnings {
+		report.Checks = append(report.Checks, DoctorCheck{
+			Level:   DoctorWarn,
+			Name:    checkName,
+			Message: warning,
+		})
+	}
+	if composePath == "" {
 		report.Checks = append(report.Checks, DoctorCheck{
 			Level:   DoctorOK,
-			Name:    "discover",
+			Name:    checkName,
 			Message: fmt.Sprintf("%d services", len(stack.Services)),
 		})
 	}
@@ -212,24 +209,6 @@ func resolveRepoPath(repoPath string) string {
 		return filepath.Dir(abs)
 	}
 	return abs
-}
-
-func resolveComposeForDoctor(repoPath string, cfg Config, opts DoctorOptions) (string, bool, error) {
-	composePath := opts.ComposePath
-	if composePath == "" {
-		composePath = cfg.Compose
-	}
-	if composePath == "" {
-		return "", false, nil
-	}
-	if !filepath.IsAbs(composePath) {
-		composePath = filepath.Join(repoPath, composePath)
-	}
-	if _, err := os.Stat(composePath); err != nil {
-		return "", false, err
-	}
-	composePath = filepath.Clean(composePath)
-	return composePath, true, nil
 }
 
 func TraefikRunning() (bool, error) {

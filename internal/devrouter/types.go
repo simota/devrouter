@@ -35,20 +35,7 @@ type Config struct {
 	TLS       TLSConfig                    `yaml:"tls"`
 	Defaults  DefaultsConfig               `yaml:"defaults"`
 	Overrides map[string]ServiceConfigDiff `yaml:"overrides"`
-	Watch     WatchConfigYAML              `yaml:"watch"`
-}
-
-// WatchConfigYAML is the YAML representation of watch config
-type WatchConfigYAML struct {
-	Enabled  bool            `yaml:"enabled"`
-	Debounce string          `yaml:"debounce"` // e.g., "500ms", "1s"
-	Rules    []WatchRuleYAML `yaml:"rules"`
-}
-
-// WatchRuleYAML is the YAML representation of a watch rule
-type WatchRuleYAML struct {
-	Pattern string `yaml:"pattern"`
-	Action  string `yaml:"action"`
+	Watch     WatchConfig                  `yaml:"watch"`
 }
 
 type DefaultsConfig struct {
@@ -84,16 +71,21 @@ type Registry struct {
 }
 
 type StackRecord struct {
-	ID              string          `json:"id"`
-	Revision        string          `json:"revision,omitempty"`
-	Name            string          `json:"name"`
-	RepoPath        string          `json:"repoPath"`
-	Source          string          `json:"source"`
-	Domain          string          `json:"domain"`
-	ComposeFilePath string          `json:"composeFilePath"`
-	LastUpAt        string          `json:"lastUpAt"`
-	LastDownAt      string          `json:"lastDownAt,omitempty"`
-	Services        []ServiceRecord `json:"services"`
+	ID              string `json:"id"`
+	Revision        string `json:"revision,omitempty"`
+	Name            string `json:"name"`
+	RepoPath        string `json:"repoPath"`
+	Source          string `json:"source"`
+	Domain          string `json:"domain"`
+	ComposeFilePath string `json:"composeFilePath"`
+	// ConfigPath is the absolute devrouter.yaml the stack was started with,
+	// or "" when it used built-in defaults. Records written before this field
+	// existed also leave it empty; readers then look for
+	// <RepoPath>/devrouter.yaml.
+	ConfigPath string          `json:"configPath,omitempty"`
+	LastUpAt   string          `json:"lastUpAt"`
+	LastDownAt string          `json:"lastDownAt,omitempty"`
+	Services   []ServiceRecord `json:"services"`
 }
 
 type ServiceRecord struct {

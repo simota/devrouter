@@ -4,9 +4,9 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -354,19 +354,12 @@ func runDaemon(args []string) int {
 		}
 		cfg := devrouter.DefaultConfig()
 		if *configPath != "" {
-			absConfigPath, err := filepath.Abs(*configPath)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "error:", err)
-				return 1
-			}
-			configDir := filepath.Dir(absConfigPath)
-			loaded, _, err := devrouter.LoadConfig(configDir, absConfigPath)
+			loaded, _, err := devrouter.LoadConfig("", *configPath)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "error:", err)
 				return 1
 			}
 			cfg = loaded
-			cfg.TLS = resolveTLSRelativePaths(configDir, cfg.TLS)
 		}
 		if err := devrouter.DaemonUp(devrouter.DaemonOptions{TLS: cfg.TLS}); err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
@@ -385,16 +378,6 @@ func runDaemon(args []string) int {
 		fmt.Fprintf(os.Stderr, "error: unknown daemon command: %s\n", sub)
 		return 1
 	}
-}
-
-func resolveTLSRelativePaths(baseDir string, cfg devrouter.TLSConfig) devrouter.TLSConfig {
-	if cfg.CertFile != "" && !filepath.IsAbs(cfg.CertFile) && !strings.HasPrefix(cfg.CertFile, "~") {
-		cfg.CertFile = filepath.Join(baseDir, cfg.CertFile)
-	}
-	if cfg.KeyFile != "" && !filepath.IsAbs(cfg.KeyFile) && !strings.HasPrefix(cfg.KeyFile, "~") {
-		cfg.KeyFile = filepath.Join(baseDir, cfg.KeyFile)
-	}
-	return cfg
 }
 
 func printDoctorReport(report devrouter.DoctorReport) {
@@ -529,7 +512,7 @@ func runUI(args []string) int {
 		errCh <- server.Start()
 	}()
 
-	url := "http://localhost" + *addr
+	url := uiURL(*addr)
 	fmt.Printf("devrouter UI: %s\n", url)
 
 	if !*noOpen {
@@ -555,6 +538,19 @@ func runUI(args []string) int {
 	}
 
 	return 0
+}
+
+// uiURL is the browser URL for a listen address such as ":19847",
+// "127.0.0.1:19847" or "0.0.0.0:19847".
+func uiURL(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "http://" + addr
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 func runHistory(args []string) int {

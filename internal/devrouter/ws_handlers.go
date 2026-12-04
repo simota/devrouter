@@ -502,8 +502,7 @@ func sendStatsMessage(conn *websocket.Conn, stats *StackStatsResponse) error {
 
 // handleWatchWebSocket streams file watch events for a stack via WebSocket
 func (s *Server) handleWatchWebSocket(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	stackID := vars["stackID"]
+	stackID := watchKey(mux.Vars(r)["stackID"])
 
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
