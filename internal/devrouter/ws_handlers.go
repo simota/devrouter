@@ -158,13 +158,7 @@ func (s *Server) streamLogs(w http.ResponseWriter, r *http.Request, stackID, ser
 			return
 		}
 	} else {
-		allStopped := true
-		for _, state := range containerStates {
-			if state == "running" {
-				allStopped = false
-				break
-			}
-		}
+		allStopped := !anyContainerRunning(containerStates)
 		if len(containerStates) == 0 {
 			if err := sendLogMessage(conn, LogMessage{
 				Type:      "warning",
@@ -502,7 +496,7 @@ func sendStatsMessage(conn *websocket.Conn, stats *StackStatsResponse) error {
 
 // handleWatchWebSocket streams file watch events for a stack via WebSocket
 func (s *Server) handleWatchWebSocket(w http.ResponseWriter, r *http.Request) {
-	stackID := watchKey(mux.Vars(r)["stackID"])
+	stackID := ResolveStackID(mux.Vars(r)["stackID"])
 
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {

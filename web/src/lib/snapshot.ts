@@ -34,11 +34,10 @@ export type StackSnapshot = SnapshotBase & {
 function redactEnv(env: EnvResponse): EnvResponse {
   return {
     ...env,
-    // Go encodes an empty nil slice as null, despite the client array type.
-    env: env.env?.map((item) => ({
+    env: env.env.map((item) => ({
       ...item,
       value: item.value ? '******' : '',
-    })) ?? env.env,
+    })),
   };
 }
 
@@ -53,9 +52,9 @@ export function buildSnapshot(base: SnapshotBase, envRedacted: boolean): StackSn
       ...base.dependencies,
       // The URL field contains a complete environment value, including for
       // hostname edges. Keep graph metadata, but withhold the copied value.
-      edges: base.dependencies.edges?.map((edge) => (
+      edges: base.dependencies.edges.map((edge) => (
         edge.url ? { ...edge, url: '******' } : edge
-      )) ?? base.dependencies.edges,
+      )),
     } : base.dependencies,
     env: envRedacted ? redactEnv(base.env) : base.env,
     // The environment endpoint can fail or already redact a secret. Its values

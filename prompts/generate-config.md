@@ -137,7 +137,7 @@ volumes:
 
 ## Important Rules
 
-1. **Apply Traefik labels only to HTTP services** - Do not add `devrouter.enabled=true` to gRPC or TCP-only services
+1. **Apply Traefik labels only to HTTP services** - Do not add Traefik labels or `devrouter.enabled=true` to gRPC or TCP-only services. A long-running process without an HTTP URL (job worker, queue consumer) that should appear in `devrouter ls` gets `devrouter.enabled=true` and `devrouter.kind=worker` and no Traefik labels
 2. **Health checks** - Detect existing health endpoints and include them in the configuration
 3. **Environment variables** - Update inter-service communication URLs to DevRouter URLs (e.g., `http://mystack-api.localtest.me`)
 4. **Networks** - Connect all services to both `devrouter_net` and `default` networks

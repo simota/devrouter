@@ -175,6 +175,20 @@ func FindStack(reg Registry, target string) (StackRecord, bool) {
 	return StackRecord{}, false
 }
 
+// ResolveStackID returns the ID of the registered stack whose ID or name is
+// ref. A ref that matches no registered stack is returned unchanged, so
+// history of a stack that has been brought down stays reachable by its ID.
+func ResolveStackID(ref string) string {
+	reg, err := LoadRegistry()
+	if err != nil {
+		return ref
+	}
+	if stack, ok := FindStack(reg, ref); ok {
+		return stack.ID
+	}
+	return ref
+}
+
 func FindStackByRepoPath(reg Registry, repoPath string) (StackRecord, bool) {
 	for _, stack := range reg.Stacks {
 		if stack.RepoPath == repoPath {

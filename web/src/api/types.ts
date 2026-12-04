@@ -54,10 +54,27 @@ export interface LogMessage {
   content: string;
 }
 
+/**
+ * `running`, another lowercase Docker container state, `unknown` when Docker
+ * reports none, or `not_found` when the service has no container.
+ */
+export type ContainerState =
+  | 'running'
+  | 'exited'
+  | 'created'
+  | 'paused'
+  | 'restarting'
+  | 'dead'
+  | 'removing'
+  | 'unknown'
+  | 'not_found';
+
 export interface ServiceHealthStatus {
   name: string;
+  /** Compose service key; dependency nodes, env items and stats use this name. */
+  composeService: string;
   status: 'healthy' | 'unhealthy' | 'unknown';
-  containerState: 'running' | 'stopped' | 'exited' | 'not_found';
+  containerState: ContainerState;
   url: string;
   latency: number;
   checkedAt: string;
@@ -213,22 +230,32 @@ export interface HistoryEventsResponse {
 
 export interface StatsEntry {
   ts: string;
+  /** Compose service key. */
   service: string;
+  /** CPU percent as Docker reports it; can exceed 100 on multi-core hosts. */
   cpu: number;
+  /** Memory usage in bytes. */
   mem: number;
+  /** Memory usage as a percent of the container's limit. */
   memPct: number;
   netIO?: string;
   blockIO?: string;
 }
 
+/** Stats history window; the server falls back to '1h' for any other value. */
+export const STATS_RANGES = ['1h', '6h', '24h'] as const;
+export type StatsRange = typeof STATS_RANGES[number];
+
 export interface HistoryStatsResponse {
   stackId: string;
   stats: StatsEntry[];
-  range: string;
+  range: StatsRange;
 }
 
+/** Figures computed from today's events and stats (since 00:00 UTC). */
 export interface StackInsights {
   stackId: string;
+  /** Time since today's last `up`, preformatted for the CLI; "" when the stack was not started today. */
   uptime: string;
   uptimeSeconds: number;
   restartCount: number;

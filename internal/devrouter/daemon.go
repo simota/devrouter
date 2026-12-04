@@ -70,7 +70,6 @@ func WriteDaemonCompose(opts DaemonOptions) (string, error) {
 	}
 
 	compose := ComposeFile{
-		Version:  "3.9",
 		Services: services,
 		Networks: map[string]ComposeNetwork{
 			DevrouterNetwork: {External: true},

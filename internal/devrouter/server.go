@@ -17,6 +17,9 @@ import (
 //go:embed web/dist/*
 var webAssets embed.FS
 
+// DefaultUIAddr is the listen address of `devrouter ui` without --addr.
+const DefaultUIAddr = ":19847"
+
 // ServerConfig holds configuration for the HTTP server
 type ServerConfig struct {
 	Addr         string
@@ -33,7 +36,7 @@ type Server struct {
 // NewServer creates a new Server with the given configuration
 func NewServer(cfg ServerConfig) *Server {
 	if cfg.Addr == "" {
-		cfg.Addr = ":19847"
+		cfg.Addr = DefaultUIAddr
 	}
 	if cfg.ReadTimeout == 0 {
 		cfg.ReadTimeout = 15 * time.Second
@@ -106,8 +109,8 @@ func (s *Server) setupRoutes() *mux.Router {
 	api.HandleFunc("/stacks", s.handleListStacks).Methods("GET")
 	api.HandleFunc("/stacks/{stackID}", s.handleGetStack).Methods("GET")
 	api.HandleFunc("/stacks/{stackID}", s.handleDownStack).Methods("DELETE")
-	api.HandleFunc("/stacks/{stackID}/restart", s.handleRestartStack).Methods("POST")
-	api.HandleFunc("/stacks/{stackID}/build-restart", s.handleBuildRestartStack).Methods("POST")
+	api.HandleFunc("/stacks/{stackID}/restart", s.handleRestart).Methods("POST")
+	api.HandleFunc("/stacks/{stackID}/build-restart", s.handleBuildRestart).Methods("POST")
 	api.HandleFunc("/stacks/{stackID}/health", s.handleStackHealth).Methods("GET")
 	api.HandleFunc("/stacks/{stackID}/config", s.handleGetConfig).Methods("GET")
 	api.HandleFunc("/stacks/{stackID}/init/preview", s.handleInitPreview).Methods("POST")
@@ -115,8 +118,8 @@ func (s *Server) setupRoutes() *mux.Router {
 	api.HandleFunc("/stacks/{stackID}/env", s.handleGetEnv).Methods("GET")
 	api.HandleFunc("/stacks/{stackID}/services/{serviceName}", s.handleGetService).Methods("GET")
 	api.HandleFunc("/stacks/{stackID}/services/{serviceName}/url", s.handleGetServiceURL).Methods("GET")
-	api.HandleFunc("/stacks/{stackID}/services/{serviceName}/restart", s.handleRestartService).Methods("POST")
-	api.HandleFunc("/stacks/{stackID}/services/{serviceName}/build-restart", s.handleBuildRestartService).Methods("POST")
+	api.HandleFunc("/stacks/{stackID}/services/{serviceName}/restart", s.handleRestart).Methods("POST")
+	api.HandleFunc("/stacks/{stackID}/services/{serviceName}/build-restart", s.handleBuildRestart).Methods("POST")
 	api.HandleFunc("/stacks/{stackID}/stats", s.handleStackStats).Methods("GET")
 	api.HandleFunc("/stacks/{stackID}/dependencies", s.handleStackDependencies).Methods("GET")
 	api.HandleFunc("/stacks/{stackID}/watch", s.handleWatchStatus).Methods("GET")

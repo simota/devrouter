@@ -23,9 +23,6 @@ type ServiceSpec struct {
 	// Kind is "" for an HTTP service routed by Traefik, or ServiceKindWorker
 	// for a long-running process that has no URL.
 	Kind string
-	// ExtraPorts defines additional HTTP ports exposed via Traefik with host suffix.
-	// Example: [{Port: 9001, Suffix: "console"}] -> stack-service-console.domain:443 -> :9001
-	ExtraPorts []HTTPPort
 }
 
 type Config struct {

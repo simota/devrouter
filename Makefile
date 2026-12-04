@@ -22,7 +22,8 @@ build-frontend:
 	@echo "Building frontend..."
 	cd web && pnpm install && pnpm run build
 
-# Build Go binary (requires frontend to be built first)
+# Build Go binary. It embeds internal/devrouter/web/dist; without a prior
+# build-frontend the binary answers UI requests with HTTP 503.
 build-go:
 	@echo "Building Go binary..."
 	go build -ldflags "$(LDFLAGS)" -o devrouter ./cmd/devrouter
@@ -58,7 +59,7 @@ help:
 	@echo "Available targets:"
 	@echo "  make build          - Build frontend and Go binary"
 	@echo "  make build-frontend - Build frontend only"
-	@echo "  make build-go       - Build Go binary only (requires frontend)"
+	@echo "  make build-go       - Build Go binary only (embeds the last frontend build)"
 	@echo "  make install        - Build and install to GOPATH/bin"
 	@echo "  make clean          - Remove build artifacts"
 	@echo "  make dev            - Run frontend dev server"

@@ -193,7 +193,7 @@
   </div>
 
   <div class="gallery-footer">
-    <p>Templates provide pre-configured services. Run <code>devrouter add &lt;template-id&gt;</code> to add to your stack.</p>
+    <p>Templates provide pre-configured services. Select one to get a Compose snippet to add to your stack's Compose file.</p>
   </div>
 </div>
 
@@ -523,12 +523,4 @@
     margin: 0;
   }
 
-  .gallery-footer code {
-    font-family: 'IBM Plex Mono', monospace;
-    font-size: 0.625rem;
-    background: var(--bg-surface);
-    padding: 2px 6px;
-    border-radius: 3px;
-    color: var(--accent-cyan);
-  }
 </style>

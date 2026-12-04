@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { formatClockTime } from '../lib/format';
   import { onMount, onDestroy, createEventDispatcher } from 'svelte';
   import type { WatchEvent, WatchStatus } from '../api/types';
+  import { getStackWatch, startWatch, stopWatch, createWatchWebSocket } from '../api/client';
 
   export let stackId: string;
 
@@ -16,16 +18,10 @@
   const emptyRuleLabel = 'no rule';
   const unmappedLabel = 'no service';
 
-  const API_BASE = '/api';
-
   async function fetchStatus() {
     try {
-      const res = await fetch(`${API_BASE}/stacks/${encodeURIComponent(stackId)}/watch`);
-      if (!res.ok) throw new Error('Failed to fetch watch status');
-      status = await res.json();
-      if (status?.recentEvents) {
-        events = status.recentEvents;
-      }
+      status = await getStackWatch(stackId);
+      events = status.recentEvents;
     } catch (e) {
       error = e instanceof Error ? e.message : 'Failed to load status';
     } finally {
@@ -38,10 +34,7 @@
     starting = true;
     error = null;
     try {
-      const res = await fetch(`${API_BASE}/stacks/${encodeURIComponent(stackId)}/watch/start`, {
-        method: 'POST',
-      });
-      if (!res.ok) throw new Error('Failed to start watching');
+      await startWatch(stackId);
       await fetchStatus();
       connectWebSocket();
     } catch (e) {
@@ -56,10 +49,7 @@
     stopping = true;
     error = null;
     try {
-      const res = await fetch(`${API_BASE}/stacks/${encodeURIComponent(stackId)}/watch/stop`, {
-        method: 'POST',
-      });
-      if (!res.ok) throw new Error('Failed to stop watching');
+      await stopWatch(stackId);
       disconnectWebSocket();
       await fetchStatus();
     } catch (e) {
@@ -71,8 +61,7 @@
 
   function connectWebSocket() {
     if (ws) return;
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${protocol}//${window.location.host}${API_BASE}/ws/watch/${encodeURIComponent(stackId)}`);
+    ws = createWatchWebSocket(stackId);
 
     ws.onmessage = (event) => {
       try {
@@ -101,15 +90,6 @@
       ws.close();
       ws = null;
     }
-  }
-
-  function formatTime(timestamp: string): string {
-    const date = new Date(timestamp);
-    return date.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
   }
 
   function getActionIcon(action: string): string {
@@ -258,7 +238,7 @@
                   {event.targetService || unmappedLabel}
                 </span>
                 <span class="event-rule">{event.matchedRule || emptyRuleLabel}</span>
-                <span class="event-time">{formatTime(event.timestamp)}</span>
+                <span class="event-time">{formatClockTime(event.timestamp)}</span>
               </div>
             {/each}
           </div>

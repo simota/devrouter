@@ -105,7 +105,8 @@ type WatchEvent struct {
 	TargetService string    `json:"targetService,omitempty"`
 }
 
-// WatchStatus represents the current status of file watching
+// WatchStatus is the watch state of a stack as served to the UI. The lists
+// are never null; RepoPath is "" when the stack is not being watched.
 type WatchStatus struct {
 	Enabled      bool         `json:"enabled"`
 	Watching     bool         `json:"watching"`
@@ -250,7 +251,7 @@ func (sw *StackWatcher) GetStatus() WatchStatus {
 		RepoPath:     sw.stack.RepoPath,
 		WatchedPaths: len(sw.watcher.WatchList()),
 		RecentEvents: append([]WatchEvent{}, sw.events...),
-		Rules:        sw.config.Rules,
+		Rules:        append([]WatchRule{}, sw.config.Rules...),
 	}
 }
 

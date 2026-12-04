@@ -84,8 +84,8 @@ func usage() {
 	fmt.Println("  devrouter exec <stack>/<service> [--] <cmd>")
 	fmt.Println("  devrouter doctor [path]")
 	fmt.Println("  devrouter daemon up|down")
-	fmt.Println("  devrouter ui [--addr :19847] [--no-open]")
-	fmt.Println("  devrouter history <stack> [--stats] [--insights]")
+	fmt.Println("  devrouter ui [--addr " + devrouter.DefaultUIAddr + "] [--no-open]")
+	fmt.Println("  devrouter history <stack> [--stats [--range <range>] | --insights]")
 	fmt.Println("")
 	fmt.Println("Options (up):")
 	fmt.Println("  --config <path>   devrouter.yaml を指定")
@@ -102,8 +102,8 @@ func usage() {
 	fmt.Println("  --force           既存ファイルを上書き")
 	fmt.Println("")
 	fmt.Println("Options (exec):")
-	fmt.Println("  --user <name>     実行ユーザーを指定")
-	fmt.Println("  --workdir <path>  実行ディレクトリを指定")
+	fmt.Println("  -u, --user <name>     実行ユーザーを指定")
+	fmt.Println("  -w, --workdir <path>  実行ディレクトリを指定")
 	fmt.Println("")
 	fmt.Println("Options (doctor):")
 	fmt.Println("  --config <path>   devrouter.yaml を指定")
@@ -113,13 +113,14 @@ func usage() {
 	fmt.Println("  --config <path>   devrouter.yaml を指定")
 	fmt.Println("")
 	fmt.Println("Options (ui):")
-	fmt.Println("  --addr <addr>     リッスンアドレス (default: :19847)")
+	fmt.Println("  --addr <addr>     リッスンアドレス (default: " + devrouter.DefaultUIAddr + ")")
 	fmt.Println("  --no-open         ブラウザを自動で開かない")
 	fmt.Println("")
 	fmt.Println("Options (history):")
+	fmt.Println("  (none)            直近24時間のイベントを表示")
 	fmt.Println("  --stats           Stats履歴を表示")
-	fmt.Println("  --insights        インサイトを表示")
-	fmt.Println("  --range <range>   Stats範囲 (1h, 6h, 24h) (default: 1h)")
+	fmt.Println("  --range <range>   Stats範囲 (1h, 6h, 24h) (default: " + devrouter.DefaultStatsRange + ")")
+	fmt.Println("  --insights        当日 (UTC) のインサイトを表示")
 }
 
 func runUp(args []string) int {
@@ -130,12 +131,13 @@ func runUp(args []string) int {
 	domain := fs.String("domain", "", "domain")
 	noDaemon := fs.Bool("no-daemon", false, "disable daemon")
 	build := fs.Bool("build", false, "rebuild images")
-	if err := fs.Parse(args); err != nil {
+	positional, err := parseArgs(fs, args, 1)
+	if err != nil {
 		return 2
 	}
 	path := "."
-	if fs.NArg() > 0 {
-		path = fs.Arg(0)
+	if len(positional) > 0 {
+		path = positional[0]
 	}
 	record, warnings, err := devrouter.Up(path, devrouter.UpOptions{
 		ConfigPath:  *configPath,
@@ -158,15 +160,47 @@ func runUp(args []string) int {
 	return 0
 }
 
+// parseArgs parses fs's flags wherever they appear among args, so that
+// "history <stack> --stats" works as the usage shows it (flag.Parse alone
+// stops at the first positional argument). Arguments after "--" are
+// positional. More than maxPositional positional arguments is an error,
+// reported on stderr like a flag error.
+func parseArgs(fs *flag.FlagSet, args []string, maxPositional int) ([]string, error) {
+	var positional []string
+	for len(args) > 0 {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		rest := fs.Args()
+		// Parse consumes a "--" terminator; everything after it is positional.
+		if consumed := len(args) - len(rest); consumed > 0 && args[consumed-1] == "--" {
+			positional = append(positional, rest...)
+			break
+		}
+		if len(rest) == 0 {
+			break
+		}
+		positional = append(positional, rest[0])
+		args = rest[1:]
+	}
+	if len(positional) > maxPositional {
+		err := fmt.Errorf("unexpected argument: %s", positional[maxPositional])
+		fmt.Fprintf(fs.Output(), "%s: %v\n", fs.Name(), err)
+		return nil, err
+	}
+	return positional, nil
+}
+
 func runDown(args []string) int {
 	fs := flag.NewFlagSet("down", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	if err := fs.Parse(args); err != nil {
+	positional, err := parseArgs(fs, args, 1)
+	if err != nil {
 		return 2
 	}
 	target := ""
-	if fs.NArg() > 0 {
-		target = fs.Arg(0)
+	if len(positional) > 0 {
+		target = positional[0]
 	}
 	record, err := devrouter.Down(devrouter.DownOptions{Target: target})
 	if err != nil {
@@ -285,12 +319,13 @@ func runInit(args []string) int {
 	stackName := fs.String("stack", "", "stack name")
 	domain := fs.String("domain", "", "domain")
 	force := fs.Bool("force", false, "overwrite")
-	if err := fs.Parse(args); err != nil {
+	positional, err := parseArgs(fs, args, 1)
+	if err != nil {
 		return 2
 	}
 	path := "."
-	if fs.NArg() > 0 {
-		path = fs.Arg(0)
+	if len(positional) > 0 {
+		path = positional[0]
 	}
 	result, err := devrouter.InitConfig(devrouter.InitOptions{
 		RepoPath:    path,
@@ -316,12 +351,13 @@ func runDoctor(args []string) int {
 	fs.SetOutput(os.Stderr)
 	configPath := fs.String("config", "", "config path")
 	composePath := fs.String("compose", "", "compose path")
-	if err := fs.Parse(args); err != nil {
+	positional, err := parseArgs(fs, args, 1)
+	if err != nil {
 		return 2
 	}
 	path := "."
-	if fs.NArg() > 0 {
-		path = fs.Arg(0)
+	if len(positional) > 0 {
+		path = positional[0]
 	}
 	report, err := devrouter.Doctor(path, devrouter.DoctorOptions{
 		ConfigPath:  *configPath,
@@ -349,7 +385,7 @@ func runDaemon(args []string) int {
 		fs := flag.NewFlagSet("daemon up", flag.ContinueOnError)
 		fs.SetOutput(os.Stderr)
 		configPath := fs.String("config", "", "config path")
-		if err := fs.Parse(args[1:]); err != nil {
+		if _, err := parseArgs(fs, args[1:], 0); err != nil {
 			return 2
 		}
 		cfg := devrouter.DefaultConfig()
@@ -428,34 +464,22 @@ func parseExecArgs(args []string) (string, []string, devrouter.ExecOptions, erro
 	return target, command, opts, nil
 }
 
+// parseExecHead parses the arguments before "--": options and the target.
 func parseExecHead(args []string, opts *devrouter.ExecOptions) (string, error) {
 	var target string
 	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--user" || arg == "-u":
-			if i+1 >= len(args) {
-				return "", fmt.Errorf("missing value for %s", arg)
-			}
-			opts.User = args[i+1]
-			i++
-		case strings.HasPrefix(arg, "--user="):
-			opts.User = strings.TrimPrefix(arg, "--user=")
-		case arg == "--workdir" || arg == "-w":
-			if i+1 >= len(args) {
-				return "", fmt.Errorf("missing value for %s", arg)
-			}
-			opts.Workdir = args[i+1]
-			i++
-		case strings.HasPrefix(arg, "--workdir="):
-			opts.Workdir = strings.TrimPrefix(arg, "--workdir=")
-		case strings.HasPrefix(arg, "-"):
-			return "", fmt.Errorf("unknown flag: %s", arg)
-		case target == "":
-			target = arg
-		default:
-			return "", fmt.Errorf("unexpected argument: %s", arg)
+		consumed, err := parseExecOption(args, i, opts)
+		if err != nil {
+			return "", err
 		}
+		if consumed > 0 {
+			i += consumed - 1
+			continue
+		}
+		if target != "" {
+			return "", fmt.Errorf("unexpected argument: %s", args[i])
+		}
+		target = args[i]
 	}
 	if target == "" {
 		return "", fmt.Errorf("target is required")
@@ -463,43 +487,58 @@ func parseExecHead(args []string, opts *devrouter.ExecOptions) (string, error) {
 	return target, nil
 }
 
+// parseExecWithoutSeparator parses options up to the target; everything after
+// the target is the command.
 func parseExecWithoutSeparator(args []string, opts *devrouter.ExecOptions) (string, []string, error) {
 	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--user" || arg == "-u":
-			if i+1 >= len(args) {
-				return "", nil, fmt.Errorf("missing value for %s", arg)
-			}
-			opts.User = args[i+1]
-			i++
-		case strings.HasPrefix(arg, "--user="):
-			opts.User = strings.TrimPrefix(arg, "--user=")
-		case arg == "--workdir" || arg == "-w":
-			if i+1 >= len(args) {
-				return "", nil, fmt.Errorf("missing value for %s", arg)
-			}
-			opts.Workdir = args[i+1]
-			i++
-		case strings.HasPrefix(arg, "--workdir="):
-			opts.Workdir = strings.TrimPrefix(arg, "--workdir=")
-		case strings.HasPrefix(arg, "-"):
-			return "", nil, fmt.Errorf("unknown flag: %s", arg)
-		default:
-			target := arg
-			command := args[i+1:]
-			return target, command, nil
+		consumed, err := parseExecOption(args, i, opts)
+		if err != nil {
+			return "", nil, err
 		}
+		if consumed > 0 {
+			i += consumed - 1
+			continue
+		}
+		return args[i], args[i+1:], nil
 	}
 	return "", nil, fmt.Errorf("target is required")
+}
+
+// parseExecOption applies the exec option at args[i] (--user/-u,
+// --workdir/-w, with a separate or "=" value) and returns how many arguments
+// it consumed: 0 when args[i] is not an option.
+func parseExecOption(args []string, i int, opts *devrouter.ExecOptions) (int, error) {
+	arg := args[i]
+	var value *string
+	switch {
+	case arg == "--user" || arg == "-u":
+		value = &opts.User
+	case arg == "--workdir" || arg == "-w":
+		value = &opts.Workdir
+	case strings.HasPrefix(arg, "--user="):
+		opts.User = strings.TrimPrefix(arg, "--user=")
+		return 1, nil
+	case strings.HasPrefix(arg, "--workdir="):
+		opts.Workdir = strings.TrimPrefix(arg, "--workdir=")
+		return 1, nil
+	case strings.HasPrefix(arg, "-"):
+		return 0, fmt.Errorf("unknown flag: %s", arg)
+	default:
+		return 0, nil
+	}
+	if i+1 >= len(args) {
+		return 0, fmt.Errorf("missing value for %s", arg)
+	}
+	*value = args[i+1]
+	return 2, nil
 }
 
 func runUI(args []string) int {
 	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	addr := fs.String("addr", ":19847", "listen address")
+	addr := fs.String("addr", devrouter.DefaultUIAddr, "listen address")
 	noOpen := fs.Bool("no-open", false, "do not open browser")
-	if err := fs.Parse(args); err != nil {
+	if _, err := parseArgs(fs, args, 0); err != nil {
 		return 2
 	}
 
@@ -532,7 +571,7 @@ func runUI(args []string) int {
 		return 1
 	case <-sigCh:
 		fmt.Println("\nshutting down...")
-		ctx, cancel := context.WithTimeout(context.Background(), 5*1e9)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		server.Shutdown(ctx)
 	}
@@ -558,31 +597,31 @@ func runHistory(args []string) int {
 	fs.SetOutput(os.Stderr)
 	showStats := fs.Bool("stats", false, "show stats history")
 	showInsights := fs.Bool("insights", false, "show insights")
-	rangeStr := fs.String("range", "1h", "stats range (1h, 6h, 24h)")
-	if err := fs.Parse(args); err != nil {
+	rangeStr := fs.String("range", devrouter.DefaultStatsRange, "stats range (1h, 6h, 24h)")
+	positional, err := parseArgs(fs, args, 1)
+	if err != nil {
 		return 2
 	}
 
-	if fs.NArg() == 0 {
+	if len(positional) == 0 {
 		fmt.Fprintln(os.Stderr, "error: stack name or ID is required")
 		return 1
 	}
-	stackID := fs.Arg(0)
+	if *showStats && *showInsights {
+		fmt.Fprintln(os.Stderr, "error: --stats and --insights cannot be combined")
+		return 1
+	}
+	// Events match a stack by ID or name, but stats are stored by ID.
+	stackID := devrouter.ResolveStackID(positional[0])
 
-	// Default: show events
-	if !*showStats && !*showInsights {
+	switch {
+	case *showStats:
+		return showStatsHistory(stackID, *rangeStr)
+	case *showInsights:
+		return showStackInsights(stackID)
+	default:
 		return showEventHistory(stackID)
 	}
-
-	if *showStats {
-		return showStatsHistory(stackID, *rangeStr)
-	}
-
-	if *showInsights {
-		return showStackInsights(stackID)
-	}
-
-	return 0
 }
 
 func showEventHistory(stackID string) int {
@@ -629,15 +668,8 @@ func showEventHistory(stackID string) int {
 }
 
 func showStatsHistory(stackID, rangeStr string) int {
-	var duration time.Duration
-	switch rangeStr {
-	case "1h":
-		duration = 1 * time.Hour
-	case "6h":
-		duration = 6 * time.Hour
-	case "24h":
-		duration = 24 * time.Hour
-	default:
+	duration, ok := devrouter.ParseStatsRange(rangeStr)
+	if !ok {
 		fmt.Fprintln(os.Stderr, "error: invalid range (use 1h, 6h, or 24h)")
 		return 1
 	}
@@ -677,7 +709,7 @@ func showStackInsights(stackID string) int {
 		return 1
 	}
 
-	fmt.Printf("Insights for %s:\n\n", stackID)
+	fmt.Printf("Insights for %s (today, UTC):\n\n", stackID)
 	fmt.Printf("  Uptime:         %s\n", insights.Uptime)
 	fmt.Printf("  Restarts today: %d\n", insights.RestartCount)
 

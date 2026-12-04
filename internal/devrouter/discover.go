@@ -74,7 +74,6 @@ func DiscoverStack(repoPath string, cfg Config) (StackSpec, error) {
 	stack := StackSpec{
 		Name:     stackName,
 		RepoPath: repoPath,
-		Domain:   cfg.Domain,
 		Services: services,
 	}
 	applyConfig(&stack, cfg)
@@ -315,16 +314,8 @@ func applyConfig(stack *StackSpec, cfg Config) {
 		stack.Name = cfg.Stack
 	}
 	stack.Name = NormalizeName(stack.Name)
-	if cfg.Domain == "" {
-		stack.Domain = DefaultDomain
-	} else {
-		stack.Domain = cfg.Domain
-	}
-
+	stack.Domain = cfg.Domain
 	defaults := cfg.Defaults.Env
-	if defaults == nil {
-		defaults = map[string]string{"HOST": "0.0.0.0"}
-	}
 
 	for i := range stack.Services {
 		service := &stack.Services[i]

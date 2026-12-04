@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatRelativeTime } from '../lib/format';
   import { createEventDispatcher } from 'svelte';
   import type { StackSummary } from '../api/types';
 
@@ -46,19 +47,6 @@
     }
   }
 
-  function formatTime(isoString: string): string {
-    const date = new Date(isoString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMs / 3600000);
-    const diffDays = Math.floor(diffMs / 86400000);
-
-    if (diffMins < 1) return 'just now';
-    if (diffMins < 60) return `${diffMins}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    return `${diffDays}d ago`;
-  }
 </script>
 
 <aside class="sidebar">
@@ -85,7 +73,7 @@
           <rect x="3" y="3" width="18" height="18" rx="2"/>
           <path d="M3 9h18M9 21V9"/>
         </svg>
-        <span>No stacks running</span>
+        <span>No stacks registered. Start one with <code>devrouter up</code>.</span>
       </div>
     {:else}
       {#each stacks as stack, i (stack.id)}
@@ -105,7 +93,7 @@
             <span class="stack-meta">
               {stack.serviceCount} service{stack.serviceCount !== 1 ? 's' : ''}
               <span class="separator">·</span>
-              {formatTime(stack.lastUpAt)}
+              up {formatRelativeTime(stack.lastUpAt)}
             </span>
           </div>
           <div class="stack-badge">{stack.source}</div>

@@ -72,6 +72,7 @@ class NotificationManager {
     return 'Notification' in window;
   }
 
+  /** The stored user preference; notifications also need permission 'granted'. */
   isEnabled(): boolean {
     return this.enabled;
   }
@@ -143,10 +144,6 @@ class NotificationManager {
 
   warning(title: string, body: string, tag?: string): Promise<Notification | null> {
     return this.notify({ title, body, type: 'warning', tag });
-  }
-
-  info(title: string, body: string, tag?: string): Promise<Notification | null> {
-    return this.notify({ title, body, type: 'info', tag });
   }
 
   success(title: string, body: string, tag?: string): Promise<Notification | null> {

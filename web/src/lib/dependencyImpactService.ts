@@ -1,20 +1,13 @@
+import { isNonEmptyString, isRecord, networkError, validationError, type LoadResult } from './loadResult';
 import { getStackDependencies, getStackHealth } from '../api/client';
 import type { DependencyNode, ServiceDependency } from '../api/types';
 import {
-  buildDependencyGraph,
   buildHealthMap,
   isEdgeType,
   isHealthStatus,
   type HealthStatus,
   type ServiceHealthSnapshot,
 } from './dependencyImpact';
-
-type Result<T> = { ok: true; value: T } | { ok: false; error: DependencyImpactError };
-
-export type DependencyImpactError = {
-  kind: 'network' | 'validation';
-  message: string;
-};
 
 export interface DependencyImpactData {
   nodes: DependencyNode[];
@@ -23,7 +16,7 @@ export interface DependencyImpactData {
   warnings: string[];
 }
 
-export async function loadDependencyImpact(stackId: string): Promise<Result<DependencyImpactData>> {
+export async function loadDependencyImpact(stackId: string): Promise<LoadResult<DependencyImpactData>> {
   try {
     const [depsResult, healthResult] = await Promise.allSettled([
       getStackDependencies(stackId),
@@ -31,10 +24,7 @@ export async function loadDependencyImpact(stackId: string): Promise<Result<Depe
     ]);
 
     if (depsResult.status === 'rejected') {
-      return {
-        ok: false,
-        error: { kind: 'network', message: toErrorMessage(depsResult.reason, 'Failed to load dependencies') },
-      };
+      return networkError(depsResult.reason, 'Failed to load dependencies');
     }
 
     const depsParse = parseDependenciesResponse(depsResult.value);
@@ -54,16 +44,16 @@ export async function loadDependencyImpact(stackId: string): Promise<Result<Depe
       }
     }
 
-    const nodes = buildDependencyGraph(depsParse.value.serviceNames, depsParse.value.edges);
+    const { nodes } = depsParse.value;
     const healthMap = buildHealthMap(healthSnapshots);
 
     return { ok: true, value: { nodes, edges: depsParse.value.edges, healthMap, warnings } };
   } catch (error) {
-    return { ok: false, error: { kind: 'network', message: toErrorMessage(error, 'Failed to load dependency data') } };
+    return networkError(error, 'Failed to load dependency data');
   }
 }
 
-function parseDependenciesResponse(raw: unknown): Result<{ edges: ServiceDependency[]; serviceNames: string[] }> {
+function parseDependenciesResponse(raw: unknown): LoadResult<{ nodes: DependencyNode[]; edges: ServiceDependency[] }> {
   if (!isRecord(raw)) {
     return validationError('Dependency response is not an object');
   }
@@ -106,11 +96,24 @@ function parseDependenciesResponse(raw: unknown): Result<{ edges: ServiceDepende
     edges.push(parsed);
   }
 
-  const serviceNames = parseStringArray(raw.serviceNames);
-  return { ok: true, value: { edges, serviceNames } };
+  // The server builds the graph from the same edges; nodes are sorted by name.
+  const nodesValue = raw.nodes;
+  if (!Array.isArray(nodesValue)) {
+    return validationError('Dependency response is missing nodes');
+  }
+  const nodes: DependencyNode[] = [];
+  for (const entry of nodesValue) {
+    if (!isRecord(entry) || !isNonEmptyString(entry.name)
+      || !isStringArray(entry.dependencies) || !isStringArray(entry.dependents)) {
+      return validationError('Dependency node has invalid fields');
+    }
+    nodes.push({ name: entry.name, dependencies: entry.dependencies, dependents: entry.dependents });
+  }
+
+  return { ok: true, value: { nodes, edges } };
 }
 
-function parseHealthResponse(raw: unknown): Result<ServiceHealthSnapshot[]> {
+function parseHealthResponse(raw: unknown): LoadResult<ServiceHealthSnapshot[]> {
   if (!isRecord(raw)) {
     return validationError('Health response is not an object');
   }
@@ -126,45 +129,20 @@ function parseHealthResponse(raw: unknown): Result<ServiceHealthSnapshot[]> {
       return validationError('Health service entry is not an object');
     }
 
-    const name = entry.name;
+    const composeService = entry.composeService;
     const statusValue = entry.status;
 
-    if (!isNonEmptyString(name) || typeof statusValue !== 'string') {
+    if (!isNonEmptyString(composeService) || typeof statusValue !== 'string') {
       return validationError('Health service entry has invalid fields');
     }
 
     const status: HealthStatus = isHealthStatus(statusValue) ? statusValue : 'unknown';
-    services.push({ name, status });
+    services.push({ composeService, status });
   }
 
   return { ok: true, value: services };
 }
 
-function parseStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const result: string[] = [];
-  for (const item of value) {
-    if (isNonEmptyString(item)) {
-      result.push(item);
-    }
-  }
-  return result;
-}
-
-function validationError(message: string): Result<never> {
-  return { ok: false, error: { kind: 'validation', message } };
-}
-
-function toErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === 'string') return error;
-  return fallback;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isNonEmptyString);
 }

@@ -38,6 +38,7 @@ function createBase(): SnapshotBase {
       stackId,
       services: [{
         name: 'api',
+        composeService: 'review-api',
         status: 'healthy',
         containerState: 'running',
         url: 'http://review-api.localtest.me/health',
@@ -211,21 +212,20 @@ describe('snapshot export redaction', () => {
   });
 
   it.each([
-    { name: 'null environment list', nullEnv: true, nullEdges: false },
-    { name: 'null dependency edges', nullEnv: false, nullEdges: true },
-    { name: 'both lists null', nullEnv: true, nullEdges: true },
-  ])('accepts a successful API response with $name', ({ nullEnv, nullEdges }) => {
+    { name: 'empty environment list', emptyEnv: true, emptyEdges: false },
+    { name: 'empty dependency edges', emptyEnv: false, emptyEdges: true },
+    { name: 'both lists empty', emptyEnv: true, emptyEdges: true },
+  ])('accepts a successful API response with $name', ({ emptyEnv, emptyEdges }) => {
     const base = createBase();
-    // Go encodes nil slices as null. The current client types only advertise
-    // arrays, so construct the actual wire shape without changing that contract.
-    const apiBase = JSON.parse(JSON.stringify({
+    // The server sends [] for empty lists (never null).
+    const apiBase: SnapshotBase = {
       ...base,
-      env: { ...base.env, env: nullEnv ? null : base.env.env },
+      env: { ...base.env, env: emptyEnv ? [] : base.env.env },
       dependencies: {
         ...base.dependencies,
-        edges: nullEdges ? null : base.dependencies.edges,
+        edges: emptyEdges ? [] : base.dependencies.edges,
       },
-    })) as SnapshotBase;
+    };
 
     const snapshot = buildSnapshot(apiBase, true);
     const serialized = JSON.stringify(snapshot);
@@ -233,10 +233,10 @@ describe('snapshot export redaction', () => {
     for (const secret of [envSecret, configSecret, dependencySecret]) {
       expect(serialized).not.toContain(secret);
     }
-    expect(snapshot.env.env).toEqual(nullEnv ? null : [
+    expect(snapshot.env.env).toEqual(emptyEnv ? [] : [
       { service: 'api', name: 'API_TOKEN', value: '******' },
     ]);
-    expect(snapshot.dependencies.edges).toEqual(nullEdges ? null : [
+    expect(snapshot.dependencies.edges).toEqual(emptyEdges ? [] : [
       { ...base.dependencies.edges[0], url: '******' },
     ]);
     expect(snapshot.config.content).toBe('******');

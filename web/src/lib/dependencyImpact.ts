@@ -1,4 +1,4 @@
-import type { DependencyNode, ServiceDependency } from '../api/types';
+import type { DependencyNode } from '../api/types';
 
 export const HEALTH_STATUSES = ['healthy', 'unhealthy', 'unknown'] as const;
 export type HealthStatus = typeof HEALTH_STATUSES[number];
@@ -6,8 +6,9 @@ export type HealthStatus = typeof HEALTH_STATUSES[number];
 export const EDGE_TYPES = ['depends_on', 'link', 'url', 'hostname'] as const;
 export type EdgeType = typeof EDGE_TYPES[number];
 
+/** Health of one service, identified like dependency nodes by its Compose service key. */
 export interface ServiceHealthSnapshot {
-  name: string;
+  composeService: string;
   status: HealthStatus;
 }
 
@@ -19,34 +20,6 @@ export function isEdgeType(value: unknown): value is EdgeType {
   return typeof value === 'string' && (EDGE_TYPES as readonly string[]).includes(value);
 }
 
-export function deriveServiceNamesFromEdges(edges: ServiceDependency[]): string[] {
-  const names = new Set<string>();
-  for (const edge of edges) {
-    names.add(edge.from);
-    names.add(edge.to);
-  }
-  return Array.from(names).sort();
-}
-
-export function buildDependencyGraph(serviceNames: string[], edges: ServiceDependency[]): DependencyNode[] {
-  const nodeMap = new Map<string, DependencyNode>();
-  const names = serviceNames.length > 0 ? serviceNames : deriveServiceNamesFromEdges(edges);
-
-  for (const name of names) {
-    nodeMap.set(name, { name, dependencies: [], dependents: [] });
-  }
-
-  for (const edge of edges) {
-    const fromNode = getOrCreateNode(nodeMap, edge.from);
-    const toNode = getOrCreateNode(nodeMap, edge.to);
-
-    pushUnique(fromNode.dependencies, edge.to);
-    pushUnique(toNode.dependents, edge.from);
-  }
-
-  return Array.from(nodeMap.values()).sort((a, b) => a.name.localeCompare(b.name));
-}
-
 export function buildNodeIndex(nodes: DependencyNode[]): Map<string, DependencyNode> {
   return new Map(nodes.map((node) => [node.name, node]));
 }
@@ -54,7 +27,7 @@ export function buildNodeIndex(nodes: DependencyNode[]): Map<string, DependencyN
 export function buildHealthMap(services: ServiceHealthSnapshot[]): Map<string, HealthStatus> {
   const map = new Map<string, HealthStatus>();
   for (const service of services) {
-    map.set(service.name, service.status);
+    map.set(service.composeService, service.status);
   }
   return map;
 }
@@ -122,18 +95,4 @@ export function summarizeHealth(nodes: DependencyNode[], healthMap: Map<string, 
   }
 
   return { healthy, unhealthy, unknown };
-}
-
-function getOrCreateNode(map: Map<string, DependencyNode>, name: string): DependencyNode {
-  const existing = map.get(name);
-  if (existing) return existing;
-  const node = { name, dependencies: [], dependents: [] };
-  map.set(name, node);
-  return node;
-}
-
-function pushUnique(list: string[], value: string): void {
-  if (!list.includes(value)) {
-    list.push(value);
-  }
 }

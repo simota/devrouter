@@ -26,14 +26,7 @@ func SyncRegistry() error {
 			continue
 		}
 
-		// Check if all services are stopped
-		allStopped := true
-		for _, state := range states {
-			if state == "running" {
-				allStopped = false
-				break
-			}
-		}
+		allStopped := !anyContainerRunning(states)
 
 		if allStopped && stack.LastDownAt == "" {
 			observations[stack.ID] = observation{stack: stack, lastDownAt: now}
