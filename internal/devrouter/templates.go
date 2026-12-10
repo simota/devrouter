@@ -1,6 +1,5 @@
 package devrouter
 
-// ServiceTemplate defines a pre-configured service that can be added to a stack
 type ServiceTemplate struct {
 	ID          string            `json:"id" yaml:"id"`
 	Name        string            `json:"name" yaml:"name"`
@@ -17,11 +16,9 @@ type ServiceTemplate struct {
 	//   - stack-minio.domain -> :9000
 	//   - stack-minio-console.domain -> :9001
 	HTTPPorts []HTTPPort `json:"httpPorts,omitempty" yaml:"httpPorts,omitempty"`
-	// UI represents the web UI for this service (if any)
-	UI *ServiceUI `json:"ui,omitempty" yaml:"ui,omitempty"`
+	UI        *ServiceUI `json:"ui,omitempty" yaml:"ui,omitempty"`
 }
 
-// TemplateHealth defines health check config for a template
 type TemplateHealth struct {
 	Test     []string `json:"test,omitempty" yaml:"test,omitempty"`
 	Interval string   `json:"interval,omitempty" yaml:"interval,omitempty"`
@@ -29,7 +26,6 @@ type TemplateHealth struct {
 	Retries  int      `json:"retries,omitempty" yaml:"retries,omitempty"`
 }
 
-// ServiceUI represents a web UI service bundled with a data service
 type ServiceUI struct {
 	Name        string            `json:"name" yaml:"name"`
 	Image       string            `json:"image" yaml:"image"`
@@ -44,12 +40,10 @@ type HTTPPort struct {
 	Suffix string `json:"suffix,omitempty" yaml:"suffix,omitempty"` // Host suffix (e.g., "console" -> stack-service-console.domain)
 }
 
-// TemplateListResponse is the API response for listing templates
 type TemplateListResponse struct {
 	Templates []ServiceTemplate `json:"templates"`
 }
 
-// BuiltInTemplates contains all built-in service templates
 var BuiltInTemplates = []ServiceTemplate{
 	{
 		ID:          "postgres",
@@ -245,7 +239,6 @@ var BuiltInTemplates = []ServiceTemplate{
 	},
 }
 
-// GetTemplate returns a template by ID
 func GetTemplate(id string) *ServiceTemplate {
 	for _, t := range BuiltInTemplates {
 		if t.ID == id {
@@ -255,7 +248,6 @@ func GetTemplate(id string) *ServiceTemplate {
 	return nil
 }
 
-// ListTemplates returns all available templates
 func ListTemplates() []ServiceTemplate {
 	return BuiltInTemplates
 }

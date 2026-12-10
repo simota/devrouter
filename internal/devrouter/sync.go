@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// SyncRegistry synchronizes the registry with actual container states
 func SyncRegistry() error {
 	reg, err := LoadRegistry()
 	if err != nil {
@@ -32,7 +31,6 @@ func SyncRegistry() error {
 			observations[stack.ID] = observation{stack: stack, lastDownAt: now}
 		}
 
-		// If containers are running, clear LastDownAt
 		if !allStopped && stack.LastDownAt != "" {
 			observations[stack.ID] = observation{stack: stack}
 		}

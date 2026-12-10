@@ -131,7 +131,12 @@ func TestDoctorReportsTLSErrorThatUpRejects(t *testing.T) {
 }
 
 func TestLoadConfigResolvesValues(t *testing.T) {
-	repo := t.TempDir()
+	// LoadConfig resolves relative paths against the working directory, which
+	// os.Getwd reports without symlinks (macOS: /var -> /private/var).
+	repo, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	configDir := filepath.Join(repo, "config")
 	writeTestFile(t, filepath.Join(configDir, "custom.yaml"), strings.Join([]string{
 		"tls:",

@@ -53,6 +53,7 @@ func Up(repoPath string, opts UpOptions) (StackRecord, []string, error) {
 	if err != nil {
 		return StackRecord{}, nil, err
 	}
+	warnings = append(ConfigWarnings(configPath), warnings...)
 	source := "compose"
 	if composePath == "" {
 		source = "generated"
@@ -99,7 +100,6 @@ func Up(repoPath string, opts UpOptions) (StackRecord, []string, error) {
 		return StackRecord{}, nil, err
 	}
 
-	// Record stack up event
 	serviceNames := make([]string, 0, len(record.Services))
 	for _, svc := range record.Services {
 		serviceNames = append(serviceNames, svc.Name)
@@ -152,7 +152,6 @@ func Down(opts DownOptions) (StackRecord, error) {
 		return StackRecord{}, err
 	}
 
-	// Parse upSince for duration calculation
 	var upSince time.Time
 	if stack.LastUpAt != "" {
 		upSince, _ = time.Parse(time.RFC3339, stack.LastUpAt)
@@ -183,7 +182,6 @@ func Down(opts DownOptions) (StackRecord, error) {
 		return StackRecord{}, err
 	}
 
-	// Record stack down event
 	_ = RecordStackDown(stack.ID, stack.Name, upSince)
 
 	return stack, nil

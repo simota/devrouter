@@ -1,4 +1,3 @@
-// Desktop notification utilities for DevRouter
 
 export type NotificationType = 'error' | 'warning' | 'info' | 'success';
 
@@ -96,7 +95,6 @@ class NotificationManager {
 
     this.recentNotifications.set(tag, now);
 
-    // Clean up old entries
     for (const [key, time] of this.recentNotifications.entries()) {
       if (now - time > this.cooldownMs * 2) {
         this.recentNotifications.delete(key);
@@ -137,7 +135,6 @@ class NotificationManager {
     }
   }
 
-  // Convenience methods for common notification types
   error(title: string, body: string, tag?: string): Promise<Notification | null> {
     return this.notify({ title, body, type: 'error', tag, requireInteraction: true });
   }
@@ -151,10 +148,8 @@ class NotificationManager {
   }
 }
 
-// Singleton instance
 export const notifications = new NotificationManager();
 
-// Health check specific notifications
 export function notifyServiceDown(stackName: string, serviceName: string): void {
   notifications.error(
     'Service Down',

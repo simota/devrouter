@@ -13,7 +13,6 @@ import (
 	"time"
 )
 
-// HistoryEventType defines the type of stack lifecycle event
 type HistoryEventType string
 
 const (
@@ -22,7 +21,6 @@ const (
 	EventTypeRestart HistoryEventType = "restart"
 )
 
-// HistoryEvent represents a stack lifecycle event
 type HistoryEvent struct {
 	Timestamp string           `json:"ts"`
 	Type      HistoryEventType `json:"type"`
@@ -78,7 +76,6 @@ func ParseStatsRange(rangeStr string) (duration time.Duration, ok bool) {
 	return 0, false
 }
 
-// History retention policies
 const (
 	EventRetentionDays = 30
 	StatsRetentionDays = 7
@@ -86,7 +83,6 @@ const (
 
 var historyMu sync.Mutex
 
-// HistoryDir returns the path to the history directory
 func HistoryDir() (string, error) {
 	base, err := BaseDir()
 	if err != nil {
@@ -95,7 +91,6 @@ func HistoryDir() (string, error) {
 	return filepath.Join(base, "history"), nil
 }
 
-// EventsPath returns the path to the events log file
 func EventsPath() (string, error) {
 	dir, err := HistoryDir()
 	if err != nil {
@@ -104,7 +99,6 @@ func EventsPath() (string, error) {
 	return filepath.Join(dir, "events.jsonl"), nil
 }
 
-// StatsDir returns the path to the stats directory for a stack
 func StatsDir(stackID string) (string, error) {
 	dir, err := HistoryDir()
 	if err != nil {
@@ -113,7 +107,6 @@ func StatsDir(stackID string) (string, error) {
 	return filepath.Join(dir, "stats", stackID), nil
 }
 
-// StatsPath returns the path to the stats file for a specific date
 func StatsPath(stackID string, date time.Time) (string, error) {
 	dir, err := StatsDir(stackID)
 	if err != nil {
@@ -123,7 +116,6 @@ func StatsPath(stackID string, date time.Time) (string, error) {
 	return filepath.Join(dir, filename), nil
 }
 
-// AppendEvent appends a history event to the events log
 func AppendEvent(event HistoryEvent) error {
 	historyMu.Lock()
 	defer historyMu.Unlock()
@@ -159,7 +151,6 @@ func AppendEvent(event HistoryEvent) error {
 	return nil
 }
 
-// LoadEvents loads history events, optionally filtered by stack and time range
 func LoadEvents(stackID string, since time.Time) ([]HistoryEvent, error) {
 	path, err := EventsPath()
 	if err != nil {
@@ -188,12 +179,10 @@ func LoadEvents(stackID string, since time.Time) ([]HistoryEvent, error) {
 			continue // skip malformed lines
 		}
 
-		// Filter by stack if specified
 		if stackID != "" && event.StackID != stackID && event.Stack != stackID {
 			continue
 		}
 
-		// Filter by time if specified
 		if !since.IsZero() {
 			eventTime, err := time.Parse(time.RFC3339, event.Timestamp)
 			if err != nil {
@@ -219,7 +208,6 @@ func LoadEvents(stackID string, since time.Time) ([]HistoryEvent, error) {
 	return events, nil
 }
 
-// AppendStats appends stats entries to the daily stats file
 func AppendStats(stackID string, entries []StatsEntry) error {
 	if len(entries) == 0 {
 		return nil
@@ -287,7 +275,6 @@ func LoadStats(stackID string, since time.Time, until time.Time) ([]StatsEntry, 
 		allEntries = append(allEntries, entries...)
 	}
 
-	// Sort by timestamp ascending
 	sort.Slice(allEntries, func(i, j int) bool {
 		return allEntries[i].Timestamp < allEntries[j].Timestamp
 	})
@@ -332,7 +319,6 @@ func loadStatsFile(path string, since, until time.Time) ([]StatsEntry, error) {
 			continue
 		}
 
-		// Filter by time range
 		entryTime, err := time.Parse(time.RFC3339, entry.Timestamp)
 		if err != nil {
 			continue
@@ -350,18 +336,15 @@ func loadStatsFile(path string, since, until time.Time) ([]StatsEntry, error) {
 	return entries, scanner.Err()
 }
 
-// ComputeInsights computes insights for a stack based on history data
 func ComputeInsights(stackID string) (*StackInsights, error) {
 	now := time.Now().UTC()
 	today := utcDay(now)
 
-	// Load today's events
 	events, err := LoadEvents(stackID, today)
 	if err != nil {
 		return nil, fmt.Errorf("load events: %w", err)
 	}
 
-	// Load today's stats
 	stats, err := LoadStats(stackID, today, now)
 	if err != nil {
 		return nil, fmt.Errorf("load stats: %w", err)
@@ -373,7 +356,6 @@ func ComputeInsights(stackID string) (*StackInsights, error) {
 		ComputedAt:        now.Format(time.RFC3339),
 	}
 
-	// Calculate restart count
 	for _, e := range events {
 		if e.Type == EventTypeRestart {
 			insights.RestartCount++
@@ -383,7 +365,6 @@ func ComputeInsights(stackID string) (*StackInsights, error) {
 		}
 	}
 
-	// Calculate uptime from last "up" event
 	for _, e := range events {
 		if e.Type == EventTypeUp {
 			upTime, err := time.Parse(time.RFC3339, e.Timestamp)
@@ -396,7 +377,6 @@ func ComputeInsights(stackID string) (*StackInsights, error) {
 		}
 	}
 
-	// Calculate peak memory and average CPU from stats
 	if len(stats) > 0 {
 		var totalCPU float64
 		var cpuCount int
@@ -429,17 +409,14 @@ func formatDuration(d time.Duration) string {
 	return fmt.Sprintf("%dm", minutes)
 }
 
-// PruneOldHistory removes history data older than retention policies
 func PruneOldHistory() error {
 	historyMu.Lock()
 	defer historyMu.Unlock()
 
-	// Prune events
 	if err := pruneEvents(); err != nil {
 		return fmt.Errorf("prune events: %w", err)
 	}
 
-	// Prune stats
 	if err := pruneStats(); err != nil {
 		return fmt.Errorf("prune stats: %w", err)
 	}
@@ -491,7 +468,6 @@ func pruneEvents() error {
 		return err
 	}
 
-	// Rewrite file with kept events
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".events-*.tmp")
 	if err != nil {
 		return err
@@ -526,7 +502,6 @@ func pruneStats() error {
 	cutoff := time.Now().UTC().AddDate(0, 0, -StatsRetentionDays)
 	cutoffDate := cutoff.Format("2006-01-02")
 
-	// Walk through all stack directories
 	entries, err := os.ReadDir(statsDir)
 	if err != nil {
 		return err
@@ -560,7 +535,6 @@ func pruneStats() error {
 			}
 		}
 
-		// Remove empty stack directories
 		remaining, _ := os.ReadDir(stackDir)
 		if len(remaining) == 0 {
 			os.Remove(stackDir)
@@ -570,7 +544,6 @@ func pruneStats() error {
 	return nil
 }
 
-// RecordStackUp records a stack up event
 func RecordStackUp(stackID, stackName string, services []string) error {
 	return AppendEvent(HistoryEvent{
 		Type:     EventTypeUp,
@@ -580,7 +553,6 @@ func RecordStackUp(stackID, stackName string, services []string) error {
 	})
 }
 
-// RecordStackDown records a stack down event with duration
 func RecordStackDown(stackID, stackName string, upSince time.Time) error {
 	var duration string
 	if !upSince.IsZero() {
@@ -594,7 +566,6 @@ func RecordStackDown(stackID, stackName string, upSince time.Time) error {
 	})
 }
 
-// RecordServiceRestart records a service restart event
 func RecordServiceRestart(stackID, stackName, service, trigger string) error {
 	return AppendEvent(HistoryEvent{
 		Type:    EventTypeRestart,

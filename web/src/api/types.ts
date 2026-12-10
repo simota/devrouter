@@ -211,7 +211,6 @@ export interface WatchStatus {
   rules: WatchRule[];
 }
 
-// History types
 export interface HistoryEvent {
   ts: string;
   type: 'up' | 'down' | 'restart';

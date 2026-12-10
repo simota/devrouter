@@ -22,7 +22,6 @@ var upgrader = websocket.Upgrader{
 	WriteBufferSize: 1024,
 	CheckOrigin: func(r *http.Request) bool {
 		origin := r.Header.Get("Origin")
-		// Allow non-browser requests (no Origin header)
 		if origin == "" {
 			return true
 		}
@@ -30,7 +29,6 @@ var upgrader = websocket.Upgrader{
 		if !ok {
 			return false
 		}
-		// Allow if Origin host matches the request Host
 		return strings.EqualFold(u.Host, r.Host)
 	},
 }
@@ -44,14 +42,12 @@ const (
 	logPreflightTimeout = 10 * time.Second
 )
 
-// handleLogsWebSocket streams logs for an entire stack
 func (s *Server) handleLogsWebSocket(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 	s.streamLogs(w, r, stackID, "")
 }
 
-// handleServiceLogsWebSocket streams logs for a specific service
 func (s *Server) handleServiceLogsWebSocket(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -142,7 +138,6 @@ func (s *Server) streamLogs(w http.ResponseWriter, r *http.Request, stackID, ser
 		return
 	}
 
-	// Check container states and send warning if needed
 	preflightCtx, cancelPreflight := context.WithTimeout(ctx, logPreflightTimeout)
 	containerStates, err := composePsContext(preflightCtx, stack.ComposeFilePath)
 	cancelPreflight()
@@ -176,7 +171,6 @@ func (s *Server) streamLogs(w http.ResponseWriter, r *http.Request, stackID, ser
 				return
 			}
 		} else if serviceName != "" {
-			// Check specific service
 			state := containerStates[composeService]
 			if state != "running" {
 				if err := sendLogMessage(conn, LogMessage{
@@ -412,7 +406,6 @@ func sendLogMessage(conn *websocket.Conn, msg LogMessage) error {
 	return conn.WriteMessage(websocket.TextMessage, data)
 }
 
-// handleStatsWebSocket streams resource stats for a stack via WebSocket
 func (s *Server) handleStatsWebSocket(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -438,12 +431,10 @@ func (s *Server) handleStatsWebSocket(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	// Stream stats every 2 seconds
 	statsCh := StreamStackStats(ctx, stack.ComposeFilePath, 2*time.Second)
 
 	done := make(chan struct{})
 
-	// Read pump (for detecting client disconnect)
 	go func() {
 		defer close(done)
 		conn.SetReadLimit(maxMessageSize)
@@ -461,7 +452,6 @@ func (s *Server) handleStatsWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	// Ping ticker
 	pingTicker := time.NewTicker(pingPeriod)
 	defer pingTicker.Stop()
 
@@ -494,7 +484,6 @@ func sendStatsMessage(conn *websocket.Conn, stats *StackStatsResponse) error {
 	return conn.WriteMessage(websocket.TextMessage, data)
 }
 
-// handleWatchWebSocket streams file watch events for a stack via WebSocket
 func (s *Server) handleWatchWebSocket(w http.ResponseWriter, r *http.Request) {
 	stackID := ResolveStackID(mux.Vars(r)["stackID"])
 
@@ -504,7 +493,6 @@ func (s *Server) handleWatchWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close()
 
-	// Get watch event stream
 	eventCh, cleanup := StreamWatchEvents(stackID)
 	defer cleanup()
 
@@ -513,7 +501,6 @@ func (s *Server) handleWatchWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	done := make(chan struct{})
 
-	// Read pump
 	go func() {
 		defer close(done)
 		conn.SetReadLimit(maxMessageSize)
@@ -531,11 +518,9 @@ func (s *Server) handleWatchWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	// Ping ticker
 	pingTicker := time.NewTicker(pingPeriod)
 	defer pingTicker.Stop()
 
-	// Send initial status
 	status := GetWatchStatus(stackID)
 	if status != nil {
 		conn.SetWriteDeadline(time.Now().Add(writeWait))

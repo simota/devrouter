@@ -129,6 +129,14 @@ func Doctor(repoPath string, opts DoctorOptions) (DoctorReport, error) {
 			Name:    "config",
 			Message: configPath,
 		})
+		for _, warning := range ConfigWarnings(configPath) {
+			report.Checks = append(report.Checks, DoctorCheck{
+				Level:   DoctorWarn,
+				Name:    "config",
+				Message: warning,
+				Hint:    "README の Configuration にあるキー名を確認してください",
+			})
+		}
 	}
 	if cfg.TLS.Enabled {
 		normalizedTLS, err := NormalizeTLSConfig(cfg.TLS)

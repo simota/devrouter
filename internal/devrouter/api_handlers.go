@@ -18,7 +18,6 @@ import (
 
 const maxJSONBodySize = 1048576 // 1MB
 
-// healthClient is a shared HTTP client for health checks to enable connection reuse
 var healthClient = &http.Client{
 	Timeout: 0, // Use request context for timeout
 	Transport: func() *http.Transport {
@@ -31,14 +30,12 @@ var healthClient = &http.Client{
 	}(),
 }
 
-// writeJSON writes a JSON response with the given status code
 func (s *Server) writeJSON(w http.ResponseWriter, status int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(data)
 }
 
-// writeError writes an error response
 func (s *Server) writeError(w http.ResponseWriter, status int, code, message string) {
 	s.writeJSON(w, status, APIError{Code: code, Message: message})
 }
@@ -59,7 +56,6 @@ func (s *Server) lookupStack(w http.ResponseWriter, stackID string) (StackRecord
 	return stack, true
 }
 
-// handleListStacks returns a list of all stacks
 func (s *Server) handleListStacks(w http.ResponseWriter, r *http.Request) {
 	reg, err := LoadRegistry()
 	if err != nil {
@@ -81,7 +77,6 @@ func (s *Server) handleListStacks(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, StackListResponse{Stacks: stacks})
 }
 
-// handleGetStack returns details of a specific stack
 func (s *Server) handleGetStack(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -118,7 +113,6 @@ func (s *Server) handleGetStack(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleDownStack stops a stack
 func (s *Server) handleDownStack(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -132,7 +126,6 @@ func (s *Server) handleDownStack(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, MessageResponse{Message: "stack stopped: " + stackID})
 }
 
-// handleGetService returns details of a specific service
 func (s *Server) handleGetService(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -161,7 +154,6 @@ func (s *Server) handleGetService(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleGetServiceURL redirects to the service URL
 func (s *Server) handleGetServiceURL(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -186,7 +178,6 @@ func (s *Server) handleGetServiceURL(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, svc.URL, http.StatusFound)
 }
 
-// handleHealth returns the health status
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	dockerOK := CheckDocker() == nil
 
@@ -202,7 +193,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleStackHealth checks health of all services in a stack
 func (s *Server) handleStackHealth(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -217,7 +207,6 @@ func (s *Server) handleStackHealth(w http.ResponseWriter, r *http.Request) {
 		containerStates = make(map[string]string)
 	}
 
-	// Check health of all services concurrently
 	var wg sync.WaitGroup
 	results := make([]ServiceHealthStatus, len(stack.Services))
 
@@ -238,17 +227,14 @@ func (s *Server) handleStackHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// checkServiceHealth performs a health check on a single service
 func checkServiceHealth(svc ServiceRecord, containerStates map[string]string) ServiceHealthStatus {
 	cfg := svc.HealthCheck
 
-	// Build check URL with optional endpoint
 	checkURL := svc.URL
 	if cfg.Endpoint != "" {
 		checkURL = svc.URL + cfg.Endpoint
 	}
 
-	// Determine container state
 	containerState := containerStates[svc.ComposeService]
 	if containerState == "" {
 		containerState = ContainerStateNotFound
@@ -264,7 +250,6 @@ func checkServiceHealth(svc ServiceRecord, containerStates map[string]string) Se
 		CheckedAt:      time.Now().UTC().Format(time.RFC3339),
 	}
 
-	// Skip HTTP health check if container is not running
 	if containerState != ContainerStateRunning {
 		return status
 	}
@@ -279,13 +264,11 @@ func checkServiceHealth(svc ServiceRecord, containerStates map[string]string) Se
 		return status
 	}
 
-	// Determine timeout (default: 5 seconds)
 	timeout := 5 * time.Second
 	if cfg.Timeout > 0 {
 		timeout = time.Duration(cfg.Timeout) * time.Millisecond
 	}
 
-	// Determine HTTP method (default: GET)
 	method := "GET"
 	if cfg.Method != "" {
 		method = cfg.Method
@@ -313,9 +296,7 @@ func checkServiceHealth(svc ServiceRecord, containerStates map[string]string) Se
 
 	status.Latency = int(latency.Milliseconds())
 
-	// Check status code
 	if len(cfg.Status) > 0 {
-		// Use configured status codes
 		for _, acceptedStatus := range cfg.Status {
 			if resp.StatusCode == acceptedStatus {
 				status.Status = "healthy"
@@ -335,7 +316,6 @@ func checkServiceHealth(svc ServiceRecord, containerStates map[string]string) Se
 	return status
 }
 
-// handleGetConfig returns the compose file content for a stack
 func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -461,7 +441,6 @@ func composePathForInit(stack StackRecord) string {
 	return stack.ComposeFilePath
 }
 
-// handleGetEnv returns environment variables for a stack
 func (s *Server) handleGetEnv(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -483,7 +462,6 @@ func (s *Server) handleGetEnv(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// extractEnvFromCompose parses a compose file and extracts environment variables
 func extractEnvFromCompose(composePath string) ([]EnvVarItem, error) {
 	data, err := os.ReadFile(composePath)
 	if err != nil {
@@ -512,7 +490,6 @@ func extractEnvFromCompose(composePath string) ([]EnvVarItem, error) {
 		}
 	}
 
-	// Sort by service name, then by env name
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].Service != items[j].Service {
 			return items[i].Service < items[j].Service
@@ -523,12 +500,10 @@ func extractEnvFromCompose(composePath string) ([]EnvVarItem, error) {
 	return items, nil
 }
 
-// redactSensitiveValue checks if the key matches sensitive patterns and redacts the value
 func redactSensitiveValue(key, value string) string {
 	if value == "" {
 		return ""
 	}
-	// Case-insensitive check for sensitive keywords
 	k := strings.ToUpper(key)
 	if strings.Contains(k, "PASSWORD") ||
 		strings.Contains(k, "SECRET") ||
@@ -599,7 +574,6 @@ func (s *Server) restart(w http.ResponseWriter, r *http.Request, build bool) {
 	s.writeJSON(w, http.StatusOK, MessageResponse{Message: message})
 }
 
-// handleStackStats returns resource usage statistics for a stack
 func (s *Server) handleStackStats(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -619,13 +593,11 @@ func (s *Server) handleStackStats(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, stats)
 }
 
-// handleListTemplates returns all available service templates
 func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 	templates := ListTemplates()
 	s.writeJSON(w, http.StatusOK, TemplateListResponse{Templates: templates})
 }
 
-// handleGetTemplate returns a specific template by ID
 func (s *Server) handleGetTemplate(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	templateID := vars["templateID"]
@@ -639,7 +611,6 @@ func (s *Server) handleGetTemplate(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, template)
 }
 
-// handleStackDependencies returns the dependency graph for a stack
 func (s *Server) handleStackDependencies(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -659,7 +630,6 @@ func (s *Server) handleStackDependencies(w http.ResponseWriter, r *http.Request)
 	s.writeJSON(w, http.StatusOK, deps)
 }
 
-// handleWatchStatus returns the file watching status for a stack
 func (s *Server) handleWatchStatus(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -676,7 +646,6 @@ func (s *Server) handleWatchStatus(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, status)
 }
 
-// handleStartWatch starts file watching for a stack
 func (s *Server) handleStartWatch(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -686,7 +655,6 @@ func (s *Server) handleStartWatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Parse watch config from request body (optional)
 	var requested WatchConfig
 	if r.Body != nil {
 		r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodySize)
@@ -727,7 +695,6 @@ func (s *Server) handleStartWatch(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, MessageResponse{Message: "watching started for " + stackID})
 }
 
-// handleStopWatch stops file watching for a stack
 func (s *Server) handleStopWatch(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -736,12 +703,10 @@ func (s *Server) handleStopWatch(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, MessageResponse{Message: "watching stopped for " + stackID})
 }
 
-// handleHistoryEvents returns the history events for a stack
 func (s *Server) handleHistoryEvents(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
 
-	// Parse optional 'since' query parameter (default: 24 hours ago)
 	since := time.Now().UTC().Add(-24 * time.Hour)
 	if sinceStr := r.URL.Query().Get("since"); sinceStr != "" {
 		if parsed, err := time.Parse(time.RFC3339, sinceStr); err == nil {
@@ -761,7 +726,6 @@ func (s *Server) handleHistoryEvents(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleHistoryStats returns the stats history for a stack
 func (s *Server) handleHistoryStats(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]
@@ -791,7 +755,6 @@ func (s *Server) handleHistoryStats(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleInsights returns computed insights for a stack
 func (s *Server) handleInsights(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	stackID := vars["stackID"]

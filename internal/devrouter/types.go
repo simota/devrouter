@@ -54,12 +54,11 @@ type ServiceConfigDiff struct {
 	HealthCheck HealthCheckConfig `yaml:"healthcheck"`
 }
 
-// HealthCheckConfig はサービスごとのヘルスチェック設定
 type HealthCheckConfig struct {
-	Endpoint string `yaml:"endpoint" json:"endpoint,omitempty"` // "/health" など
-	Method   string `yaml:"method" json:"method,omitempty"`     // GET, POST, HEAD
-	Timeout  int    `yaml:"timeout" json:"timeout,omitempty"`   // ミリ秒
-	Status   []int  `yaml:"status" json:"status,omitempty"`     // 正常ステータスコード
+	Endpoint string `yaml:"endpoint" json:"endpoint,omitempty"`
+	Method   string `yaml:"method" json:"method,omitempty"`
+	Timeout  int    `yaml:"timeout" json:"timeout,omitempty"` // milliseconds
+	Status   []int  `yaml:"status" json:"status,omitempty"`   // healthy status codes; default 200-399
 }
 
 type Registry struct {

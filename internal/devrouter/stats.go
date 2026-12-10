@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// ContainerStats represents resource usage statistics for a container
 type ContainerStats struct {
 	Name        string  `json:"name"`
 	Service     string  `json:"service"` // Compose service key
@@ -22,22 +21,10 @@ type ContainerStats struct {
 	PIDs        int     `json:"pids"`
 }
 
-// StackStatsResponse represents resource stats for all services in a stack
 type StackStatsResponse struct {
 	StackID     string           `json:"stackId"`
 	Containers  []ContainerStats `json:"containers"`
 	CollectedAt string           `json:"collectedAt"`
-}
-
-// dockerStatsEntry represents the JSON output from docker stats
-type dockerStatsEntry struct {
-	Name     string `json:"Name"`
-	CPUPerc  string `json:"CPUPerc"`
-	MemUsage string `json:"MemUsage"`
-	MemPerc  string `json:"MemPerc"`
-	NetIO    string `json:"NetIO"`
-	BlockIO  string `json:"BlockIO"`
-	PIDs     string `json:"PIDs"`
 }
 
 type statsCacheEntry struct {
@@ -50,9 +37,7 @@ var (
 	statsCacheMu sync.Mutex
 )
 
-// GetStackStats collects resource statistics for all containers in a stack
 func GetStackStats(composePath string) (*StackStatsResponse, error) {
-	// Check cache
 	statsCacheMu.Lock()
 	if entry, ok := statsCache[composePath]; ok {
 		if time.Since(entry.timestamp) < 2*time.Second {
@@ -65,7 +50,6 @@ func GetStackStats(composePath string) (*StackStatsResponse, error) {
 	}
 	statsCacheMu.Unlock()
 
-	// Get list of services in the stack with full container info
 	// This uses the shared cache in docker.go, avoiding redundant calls
 	containersList, err := GetComposeContainers(composePath)
 	if err != nil {
@@ -96,9 +80,6 @@ func GetStackStats(composePath string) (*StackStatsResponse, error) {
 		}, nil
 	}
 
-	// Get stats for these containers
-	// Use custom format with tab delimiter to avoid JSON parsing overhead
-	// Format: Name, CPUPerc, MemUsage, MemPerc, NetIO, BlockIO, PIDs
 	const format = "{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.BlockIO}}\t{{.PIDs}}"
 	args := []string{"stats", "--no-stream", "--format", format}
 	args = append(args, containerNames...)
@@ -144,15 +125,6 @@ func parseDockerStats(output []byte, serviceByContainer map[string]string) ([]Co
 			continue
 		}
 
-		// Parts indices matching the format:
-		// 0: Name
-		// 1: CPUPerc
-		// 2: MemUsage
-		// 3: MemPerc
-		// 4: NetIO
-		// 5: BlockIO
-		// 6: PIDs
-
 		name := string(parts[0])
 		stats := ContainerStats{
 			Name:       name,
@@ -175,7 +147,6 @@ func parseDockerStats(output []byte, serviceByContainer map[string]string) ([]Co
 	return containers, nil
 }
 
-// StreamStackStats continuously collects and sends stats through a channel
 func StreamStackStats(ctx context.Context, composePath string, interval time.Duration) <-chan *StackStatsResponse {
 	ch := make(chan *StackStatsResponse)
 
@@ -184,7 +155,6 @@ func StreamStackStats(ctx context.Context, composePath string, interval time.Dur
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 
-		// Send initial stats
 		if stats, err := GetStackStats(composePath); err == nil {
 			select {
 			case ch <- stats:
@@ -214,7 +184,6 @@ func StreamStackStats(ctx context.Context, composePath string, interval time.Dur
 	return ch
 }
 
-// parsePercent parses a percentage string like "0.50%" to float64
 func parsePercent(b []byte) float64 {
 	b = bytes.TrimSpace(b)
 	b = bytes.TrimSuffix(b, []byte("%"))
@@ -228,8 +197,6 @@ func parsePercent(b []byte) float64 {
 	return val
 }
 
-// parseInt parses an integer string
-// Optimized: Takes []byte to minimize allocation
 func parseInt(b []byte) int {
 	b = bytes.TrimSpace(b)
 	val, err := strconv.Atoi(string(b))
@@ -239,13 +206,10 @@ func parseInt(b []byte) int {
 	return val
 }
 
-// parseBytes parses a byte size string like "100MiB" to int64
-// Optimized: Takes []byte to minimize allocation
 func parseBytes(b []byte) int64 {
 	b = bytes.TrimSpace(b)
 	multiplier := int64(1)
 
-	// Check suffix
 	switch {
 	case bytes.HasSuffix(b, []byte("GiB")):
 		multiplier = 1024 * 1024 * 1024

@@ -32,7 +32,6 @@
   let hasUserSelectedRoot = false;
   let nodeIndex = new Map<string, DependencyNode>();
 
-  // Layout settings
   const NODE_WIDTH = 120;
   const NODE_HEIGHT = 40;
   const HORIZONTAL_SPACING = 180;
@@ -110,12 +109,10 @@
       return maxDepLevel;
     }
 
-    // Calculate level for each node
     for (const node of nodes) {
       calculateLevel(node.name);
     }
 
-    // Group nodes by level
     const levelGroups = new Map<number, string[]>();
     for (const [name, level] of levels) {
       if (!levelGroups.has(level)) {
@@ -124,7 +121,6 @@
       levelGroups.get(level)!.push(name);
     }
 
-    // Position nodes
     const maxLevel = Math.max(...levels.values());
     positionedNodes = [];
 
@@ -153,7 +149,6 @@
       });
     }
 
-    // Adjust SVG dimensions with padding
     if (positionedNodes.length > 0) {
       const maxX = Math.max(...positionedNodes.map(n => n.x)) + NODE_WIDTH / 2 + GRAPH_PADDING;
       const maxY = Math.max(...positionedNodes.map(n => n.y)) + NODE_HEIGHT + GRAPH_PADDING;
@@ -200,7 +195,6 @@
     const endX = toPos.x;
     const endY = toPos.y;
 
-    // Curved path
     const midY = (startY + endY) / 2;
     return `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`;
   }
@@ -357,7 +351,6 @@
                 </marker>
               </defs>
 
-              <!-- Edges -->
               {#each edges as edge (edge.from + '-' + edge.to + '-' + edge.type)}
                 <path
                   class="edge"
@@ -371,7 +364,6 @@
                 />
               {/each}
 
-              <!-- Nodes -->
               {#each positionedNodes as node (node.name)}
                 <g
                   class={getNodeClass(node)}

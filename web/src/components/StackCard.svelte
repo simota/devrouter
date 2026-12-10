@@ -73,17 +73,14 @@
         for (const [name, newHealth] of newMap) {
           const prevHealth = prevHealthMap.get(name);
 
-          // Container stopped
           if (prevHealth?.containerState === 'running' && newHealth.containerState !== 'running') {
             notifyContainerStopped(stack.name, name);
           }
 
-          // Service went unhealthy
           if (prevHealth?.status === 'healthy' && newHealth.status === 'unhealthy') {
             notifyServiceDown(stack.name, name);
           }
 
-          // Service recovered
           if (prevHealth?.status === 'unhealthy' && newHealth.status === 'healthy') {
             notifyServiceRecovered(stack.name, name);
           }
@@ -168,7 +165,6 @@
     dismissActionError();
     try {
       await restartStack(stack.id);
-      // Refresh health after restart
       scheduleHealthRefresh();
     } catch (e) {
       reportActionError('Failed to restart the stack', e, handleRestart);
