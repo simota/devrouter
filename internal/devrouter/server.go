@@ -20,20 +20,17 @@ var webAssets embed.FS
 // DefaultUIAddr is the listen address of `devrouter ui` without --addr.
 const DefaultUIAddr = ":19847"
 
-// ServerConfig holds configuration for the HTTP server
 type ServerConfig struct {
 	Addr         string
 	ReadTimeout  time.Duration
 	WriteTimeout time.Duration
 }
 
-// Server represents the HTTP server for DevRouter UI
 type Server struct {
 	config     ServerConfig
 	httpServer *http.Server
 }
 
-// NewServer creates a new Server with the given configuration
 func NewServer(cfg ServerConfig) *Server {
 	if cfg.Addr == "" {
 		cfg.Addr = DefaultUIAddr
@@ -47,7 +44,6 @@ func NewServer(cfg ServerConfig) *Server {
 	return &Server{config: cfg}
 }
 
-// Start starts the HTTP server
 func (s *Server) Start() error {
 	// Sync now and every 30 seconds. Each pass also starts the watchers that
 	// devrouter.yaml enables for newly started stacks.
@@ -72,7 +68,6 @@ func (s *Server) Start() error {
 		}
 	}()
 
-	// Start stats collector for history
 	StartGlobalStatsCollector()
 
 	router := s.setupRoutes()
@@ -85,9 +80,7 @@ func (s *Server) Start() error {
 	return s.httpServer.ListenAndServe()
 }
 
-// Shutdown gracefully shuts down the server
 func (s *Server) Shutdown(ctx context.Context) error {
-	// Stop stats collector
 	StopGlobalStatsCollector()
 
 	if s.httpServer == nil {
@@ -96,7 +89,6 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.httpServer.Shutdown(ctx)
 }
 
-// Addr returns the configured address
 func (s *Server) Addr() string {
 	return s.config.Addr
 }
@@ -104,7 +96,6 @@ func (s *Server) Addr() string {
 func (s *Server) setupRoutes() *mux.Router {
 	r := mux.NewRouter()
 
-	// API routes
 	api := r.PathPrefix("/api").Subrouter()
 	api.HandleFunc("/stacks", s.handleListStacks).Methods("GET")
 	api.HandleFunc("/stacks/{stackID}", s.handleGetStack).Methods("GET")
@@ -132,25 +123,20 @@ func (s *Server) setupRoutes() *mux.Router {
 	api.HandleFunc("/templates/{templateID}", s.handleGetTemplate).Methods("GET")
 	api.HandleFunc("/health", s.handleHealth).Methods("GET")
 
-	// WebSocket routes
 	api.HandleFunc("/ws/logs/{stackID}", s.handleLogsWebSocket).Methods("GET")
 	api.HandleFunc("/ws/logs/{stackID}/{serviceName}", s.handleServiceLogsWebSocket).Methods("GET")
 	api.HandleFunc("/ws/stats/{stackID}", s.handleStatsWebSocket).Methods("GET")
 	api.HandleFunc("/ws/watch/{stackID}", s.handleWatchWebSocket).Methods("GET")
 
-	// Apply CSRF middleware to API routes
 	api.Use(s.checkOrigin)
 
-	// Static files (Svelte UI)
 	r.PathPrefix("/").Handler(s.spaHandler())
 
-	// Apply security headers to all routes
 	r.Use(s.securityHeaders)
 
 	return r
 }
 
-// securityHeaders adds security-related headers to all responses
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -177,11 +163,9 @@ func validateOrigin(origin string) (*url.URL, bool) {
 		return nil, false
 	}
 
-	// Check for bracketed host which must be IPv6
 	if strings.HasPrefix(u.Host, "[") && strings.HasSuffix(u.Host, "]") {
 		hostContent := u.Host[1 : len(u.Host)-1]
 		if ip := net.ParseIP(hostContent); ip == nil || ip.To4() != nil {
-			// Invalid IP or IPv4 inside brackets - reject
 			return nil, false
 		}
 	}
@@ -189,41 +173,33 @@ func validateOrigin(origin string) (*url.URL, bool) {
 	return u, true
 }
 
-// checkOrigin is a middleware that validates the Origin header to prevent CSRF
 func (s *Server) checkOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
 
-		// Allow non-browser requests (no Origin header)
 		if origin == "" {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		// Parse and validate Origin
 		u, ok := validateOrigin(origin)
 		if !ok {
 			http.Error(w, "Invalid Origin header", http.StatusForbidden)
 			return
 		}
 
-		// Allow if Origin host matches the request Host
 		if strings.EqualFold(u.Host, r.Host) {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		// Log warning (could be improved with better logging)
-		// fmt.Printf("CSRF: blocked request from %s to %s\n", origin, r.Host)
 		http.Error(w, "CSRF: Origin mismatch", http.StatusForbidden)
 	})
 }
 
-// spaHandler serves static files and falls back to index.html for SPA routing
 func (s *Server) spaHandler() http.Handler {
 	staticFS, err := fs.Sub(webAssets, "web/dist")
 	if err != nil {
-		// Return a handler that always returns 404 if embed fails
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "UI assets not found", http.StatusNotFound)
 		})
@@ -242,9 +218,7 @@ func (s *Server) spaHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 
-		// Try to serve the file
 		if path != "/" {
-			// Check if file exists
 			cleanPath := strings.TrimPrefix(path, "/")
 			if _, err := fs.Stat(staticFS, cleanPath); err == nil {
 				fileServer.ServeHTTP(w, r)
@@ -252,7 +226,6 @@ func (s *Server) spaHandler() http.Handler {
 			}
 		}
 
-		// Fallback to index.html for SPA routing
 		r.URL.Path = "/"
 		fileServer.ServeHTTP(w, r)
 	})

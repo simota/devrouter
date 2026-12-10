@@ -21,7 +21,6 @@ type ServiceDependency struct {
 	Type   string `json:"type"` // "depends_on", "link", "url" or "hostname"
 }
 
-// DependencyNode represents a node in the dependency graph
 type DependencyNode struct {
 	Name         string   `json:"name"`
 	Dependencies []string `json:"dependencies"` // Services this node depends on
@@ -46,7 +45,6 @@ var serviceURLPattern = regexp.MustCompile(`(?i)(?:https?://)?([a-z][a-z0-9_-]*)
 // This keeps hostname-only checks conservative (service names only).
 var hostnamePattern = regexp.MustCompile(`(?i)^([a-z][a-z0-9_-]*)$`)
 
-// AnalyzeDependencies analyzes the compose file and extracts service dependencies
 func AnalyzeDependencies(composePath string) (*StackDependenciesResponse, error) {
 	data, err := os.ReadFile(composePath)
 	if err != nil {
@@ -77,7 +75,6 @@ func AnalyzeDependencies(composePath string) (*StackDependenciesResponse, error)
 	nodeDeps := make(map[string][]string)
 	nodeRefs := make(map[string][]string)
 
-	// Initialize maps for all services
 	for name := range compose.Services {
 		nodeDeps[name] = []string{}
 		nodeRefs[name] = []string{}
@@ -85,7 +82,6 @@ func AnalyzeDependencies(composePath string) (*StackDependenciesResponse, error)
 
 	for _, serviceName := range serviceNames {
 		svc := compose.Services[serviceName]
-		// Check depends_on
 		deps := parseDependsOn(svc.DependsOn)
 		for _, dep := range deps {
 			if serviceSet[dep] {
@@ -99,7 +95,6 @@ func AnalyzeDependencies(composePath string) (*StackDependenciesResponse, error)
 			}
 		}
 
-		// Check links
 		for _, link := range svc.Links {
 			// Links can be "service" or "service:alias"
 			parts := strings.SplitN(link, ":", 2)
@@ -115,7 +110,6 @@ func AnalyzeDependencies(composePath string) (*StackDependenciesResponse, error)
 			}
 		}
 
-		// Check environment variables for service references
 		envMap := parseComposeEnvironment(svc.Environment)
 		envNames := make([]string, 0, len(envMap))
 		for envName := range envMap {
@@ -124,7 +118,6 @@ func AnalyzeDependencies(composePath string) (*StackDependenciesResponse, error)
 		sort.Strings(envNames)
 		for _, envName := range envNames {
 			envValue := envMap[envName]
-			// Look for URL patterns that might reference other services
 			matches := serviceURLPattern.FindAllStringSubmatch(envValue, -1)
 			for _, match := range matches {
 				if len(match) >= 2 {
@@ -143,7 +136,6 @@ func AnalyzeDependencies(composePath string) (*StackDependenciesResponse, error)
 				}
 			}
 
-			// Check for hostname-only references in common env vars
 			if isServiceRefEnvVar(envName) && hostnamePattern.MatchString(envValue) {
 				if serviceSet[envValue] && envValue != serviceName {
 					edges = append(edges, ServiceDependency{
@@ -160,7 +152,6 @@ func AnalyzeDependencies(composePath string) (*StackDependenciesResponse, error)
 		}
 	}
 
-	// Build nodes
 	nodes := make([]DependencyNode, 0, len(compose.Services))
 	for _, name := range serviceNames {
 		nodes = append(nodes, DependencyNode{
@@ -219,7 +210,6 @@ func isServiceRefEnvVar(name string) bool {
 	return false
 }
 
-// appendUnique appends an item to a slice only if it doesn't already exist
 func appendUnique(slice []string, item string) []string {
 	for _, existing := range slice {
 		if existing == item {

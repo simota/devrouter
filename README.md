@@ -17,9 +17,6 @@ A local development router that eliminates port conflicts without modifying your
 ## Quick Start
 
 ```bash
-# Install (download binary from GitHub Releases or build from source)
-# See Installation section below
-
 # Start the global Traefik proxy
 devrouter daemon up
 
@@ -119,12 +116,8 @@ Launch with `devrouter ui` to access a browser-based management interface:
 - **Service Templates** - Copy a ready-made Compose snippet for PostgreSQL, Redis, MongoDB, and more into your stack's Compose file, then run `devrouter up`
 - **Desktop Notifications** - Browser notifications for service status changes
 
-Log streams close when the underlying Docker log command ends. Failures reading
-the log output or running the command are reported in the log panel. Individual
-log lines are limited to 1 MiB, including any Docker Compose prefix and excluding
-LF/CRLF line endings. An oversized line reports an error and closes the stream
-instead of silently stopping delivery. Selecting another stack closes the
-previous log connection before opening the new one.
+Log lines are limited to 1 MiB (including the Docker Compose prefix); an
+oversized line reports an error in the log panel and closes the stream.
 
 ### Diagnostic snapshots
 
@@ -161,12 +154,6 @@ For example, `apps/web`, `packages/web`, and `services/web-2` become `web`,
 default hostnames distinct. These names are also used when `devrouter init`
 matches workspaces to Compose services. Services loaded directly from an external
 Compose file keep the service keys in that file.
-
-Projects affected by a suffix collision may see a corrected service name and
-default URL on their next `devrouter up`. Check scripts and bookmarks referring
-to those names. Existing explicit host overrides are preserved; this naming rule
-does not validate custom hosts. Projects without such a collision keep their
-existing names.
 
 ### Basic Configuration
 
@@ -274,13 +261,10 @@ fixed.
 Restarts from the UI and from file changes are recorded in the stack history
 (`devrouter history <stack>`) with the trigger `manual` or `file-change`.
 
-The Web UI's `POST /api/stacks/{stackID}/watch/start` endpoint accepts an optional
-JSON configuration with a 1 MiB request-body limit. `rules` and `debounce`
-(integer nanoseconds) given in the request replace the configured values; fields
-it omits keep the `devrouter.yaml` values. Malformed JSON, invalid field types,
-invalid rules, extra JSON values, and oversized bodies return HTTP 400 before
-changing any watcher; an unreadable `devrouter.yaml` returns HTTP 500 with
-`CONFIG_ERROR`. An existing watcher keeps running if a request is rejected.
+The UI's `POST /api/stacks/{stackID}/watch/start` accepts an optional JSON body
+(at most 1 MiB) whose `rules` and `debounce` (integer nanoseconds) replace the
+configured values. An invalid body returns HTTP 400 and leaves any running
+watcher unchanged.
 
 ### AI-Assisted Configuration
 
@@ -346,24 +330,17 @@ UI's background sync use a short read-modify-write transaction protected by
 are running. Updates use atomic replacement so readers see a complete file,
 and concurrent operations preserve changes to unrelated stacks.
 
-Each successful `up` records a new revision. A delayed `down` preserves a
-replacement stack and reports a conflict. Background sync queries Docker
-without the UI's polling cache and discards observations when the corresponding
-registry record has changed. Docker commands run outside the registry lock;
-operations on the same stack are not serialized end to end, and registry
-conflict detection does not roll back Docker changes or guarantee that the
-registry and Docker are always in agreement.
+Each successful `up` records a new revision, and a delayed `down` that finds a
+replacement stack keeps it and reports a conflict. Docker commands run outside
+the registry lock, so the registry and Docker can briefly disagree.
 
 Each stack record also stores the absolute `configPath` of the `devrouter.yaml`
 it was started with (omitted when the built-in defaults were used); the Web UI
 reads the watch settings from it. Records written by older versions lack the
 field until the stack's next `up`; until then `<repoPath>/devrouter.yaml` is used.
 
-The optional `revision` and `configPath` fields are compatible with existing version-1 registry
-files; no migration is required. Restart all DevRouter CLI/UI processes on the
-updated version to obtain these guarantees: older versions do not participate
-in locking. Registry storage must support advisory file locks and atomic
-rename. Atomic replacement does not provide a power-loss durability guarantee.
+Versions without locking do not take part in it, so run one DevRouter version
+at a time. Registry storage must support advisory file locks and atomic rename.
 
 ## Troubleshooting
 
@@ -381,7 +358,7 @@ Use `devrouter doctor` to diagnose common configuration issues.
 ## Security Considerations
 
 - **Network Exposure** - Setting `HOST=0.0.0.0` makes services accessible from your LAN
-- **Docker Socket** - Mount Docker socket as read-only when possible
+- **Docker Socket** - The global Traefik container mounts the Docker socket read-only
 
 ## Architecture
 
@@ -414,8 +391,6 @@ Use `devrouter doctor` to diagnose common configuration issues.
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit issues and pull requests.
-
 ### Local validation
 
 `go build ./...`, `go vet ./...` and `go test ./...` work on a fresh clone: the
@@ -434,53 +409,21 @@ go test -race ./...
 make build-go
 ```
 
-Pull requests run frontend tests, Svelte/TypeScript checks, Go vet, Go tests with
-the race detector, and builds on both Go 1.20 and the current stable Go release
-on Linux, plus the stable Go release on macOS.
-The log-stream regression tests use a temporary fake Docker executable and real
-WebSocket connections, so they do not require a Docker daemon.
+CI (`.github/workflows/ci.yaml`) runs the same checks on Go 1.20 and stable Go,
+on Linux and macOS. No test needs a Docker daemon.
 
 ### Changing configuration behavior
 
 `LoadConfig` (`internal/devrouter/config.go`) is the only code that interprets
-`devrouter.yaml`: it resolves relative paths, applies defaults and validates
-sections, and every command and the Web UI consume its result. `Up` and `Doctor`
-then run the same steps (`resolveRepoDir`, `NormalizeTLSConfig`,
-`resolveStackComposePath`, `loadStackSpec`), so a rule added there is enforced by
-`up` and reported by `doctor` alike. `devrouter init` and the Web UI's init
-preview generate `devrouter.yaml` through the same `buildInitConfigFile`. Restarts
-from the UI and the file watcher both go through `Restart` (`ops.go`). Tests that
-need Docker use the fake executable in `registry_concurrency_test.go`.
-
-### Submitting changes
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+`devrouter.yaml`; validation added there applies to every command and the UI.
+`Up` and `Doctor` run the same resolution steps, and
+`TestUpAndDoctorAgreeOnConfiguration` fails when they disagree. The YAML examples
+in this README and in `prompts/generate-config.md` are checked by
+`TestDocumentedConfigExamples`. Restarts from the UI and the file watcher both go
+through `Restart` (`ops.go`). Tests that need Docker use the fake executable from
+`newRegistryHarness` (`registry_concurrency_test.go`).
 
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
----
-
-<details>
-<summary>日本語 (Japanese)</summary>
-
-## 概要
-
-DevRouterは、アプリケーションを変更せずにポート衝突を解消するローカル開発用ルーターです。モノレポ内の複数HTTPサービス（web/admin/apiなど）を、複数プロジェクト同時に起動しても安定したURLでアクセスできます。
-
-### 主な特長
-
-- **アプリ無改造** - ポート設定を変更せずに並列起動
-- **Hostベース固定URL** - `https://<stack>-web.localtest.me` 形式
-- **Traefik自動ルーティング** - Dockerラベルで設定
-- **HTTPS対応** - mkcertによるローカル証明書
-- **Web UI** - リアルタイムのスタック管理・ログ・監視
-
-詳細は上記の英語ドキュメントをご参照ください。
-
-</details>

@@ -8,11 +8,9 @@ import (
 )
 
 const (
-	// StatsSampleInterval is the interval between stats samples
 	StatsSampleInterval = 1 * time.Minute
 )
 
-// StatsCollector collects and persists stats for all active stacks
 type StatsCollector struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -26,7 +24,6 @@ var (
 	globalCollectorMu sync.Mutex
 )
 
-// NewStatsCollector creates a new stats collector
 func NewStatsCollector() *StatsCollector {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &StatsCollector{
@@ -35,7 +32,6 @@ func NewStatsCollector() *StatsCollector {
 	}
 }
 
-// Start begins collecting stats in the background
 func (sc *StatsCollector) Start() {
 	sc.mu.Lock()
 	if sc.running {
@@ -51,7 +47,6 @@ func (sc *StatsCollector) Start() {
 	log.Printf("Stats collector started (interval: %v)", StatsSampleInterval)
 }
 
-// Stop stops the stats collector
 func (sc *StatsCollector) Stop() {
 	sc.mu.Lock()
 	if !sc.running {
@@ -70,7 +65,6 @@ func (sc *StatsCollector) Stop() {
 func (sc *StatsCollector) collectLoop() {
 	defer sc.wg.Done()
 
-	// Initial collection after a short delay
 	select {
 	case <-time.After(5 * time.Second):
 		sc.collectAllStacks()
@@ -104,13 +98,11 @@ func (sc *StatsCollector) collectAllStacks() {
 
 	for _, stack := range reg.Stacks {
 		if err := sc.collectStackStats(stack); err != nil {
-			// Log but continue with other stacks
 			log.Printf("Stats collector: failed to collect stats for %s: %v", stack.ID, err)
 		}
 	}
 
 	// Prune old history periodically (every hour worth of samples)
-	// This is a simple approach - could be optimized with a separate timer
 	if time.Now().Minute() == 0 {
 		if err := PruneOldHistory(); err != nil {
 			log.Printf("Stats collector: failed to prune old history: %v", err)
@@ -132,7 +124,6 @@ func (sc *StatsCollector) collectStackStats(stack StackRecord) error {
 		return nil
 	}
 
-	// Convert to StatsEntry format
 	now := time.Now().UTC().Format(time.RFC3339)
 	entries := make([]StatsEntry, 0, len(stats.Containers))
 	for _, c := range stats.Containers {
@@ -150,7 +141,6 @@ func (sc *StatsCollector) collectStackStats(stack StackRecord) error {
 	return AppendStats(stack.ID, entries)
 }
 
-// StartGlobalStatsCollector starts the global stats collector
 func StartGlobalStatsCollector() {
 	globalCollectorMu.Lock()
 	defer globalCollectorMu.Unlock()
@@ -163,7 +153,6 @@ func StartGlobalStatsCollector() {
 	globalCollector.Start()
 }
 
-// StopGlobalStatsCollector stops the global stats collector
 func StopGlobalStatsCollector() {
 	globalCollectorMu.Lock()
 	defer globalCollectorMu.Unlock()

@@ -1,6 +1,6 @@
 # DevRouter Configuration File Generation Prompt
 
-Use the following prompt to generate DevRouter configuration for any repository.
+Give the prompt below to an AI assistant, replacing the target directory placeholder.
 
 ---
 
@@ -140,7 +140,7 @@ volumes:
 1. **Apply Traefik labels only to HTTP services** - Do not add Traefik labels or `devrouter.enabled=true` to gRPC or TCP-only services. A long-running process without an HTTP URL (job worker, queue consumer) that should appear in `devrouter ls` gets `devrouter.enabled=true` and `devrouter.kind=worker` and no Traefik labels
 2. **Health checks** - Detect existing health endpoints and include them in the configuration
 3. **Environment variables** - Update inter-service communication URLs to DevRouter URLs (e.g., `http://mystack-api.localtest.me`)
-4. **Networks** - Connect all services to both `devrouter_net` and `default` networks
+4. **Networks** - Connect every HTTP service to both `devrouter_net` and `default` networks; other services need only `default`
 5. **Dependencies** - Set up `depends_on` with `condition: service_healthy` appropriately
 6. **Multiple HTTP ports** - When a single service exposes multiple HTTP ports, configure separate Traefik routers for each port
    - Router names: `<stack>-<service>`, `<stack>-<service>-<suffix>` (e.g., `mystack-minio`, `mystack-minio-console`)
@@ -153,17 +153,3 @@ volumes:
 Analyze the directory above and generate devrouter.yaml and docker-compose.devrouter.yml.
 ```
 
----
-
-## Usage Example
-
-```
-You are an expert at generating DevRouter configuration files.
-
-[... full prompt above ...]
-
-## Target Directory
-/Users/username/repos/my-project
-
-Analyze the directory above and generate devrouter.yaml and docker-compose.devrouter.yml.
-```

@@ -21,7 +21,6 @@
   let selectedLevel = '';
   let lastNotifiedError = '';
 
-  // Log level patterns
   const ERROR_PATTERNS = [
     /\b(error|err|exception|fatal|critical|fail|failed|failure)\b/i,
     /\[ERROR\]/i,
@@ -72,7 +71,6 @@
     return /^\s*at\s+/.test(content) || /^\s*\d+\s*\|/.test(content) || /^\s+/.test(content) && /:\d+:\d+/.test(content);
   }
 
-  // Resizable height
   const MIN_HEIGHT = 150;
   const MAX_HEIGHT = 600;
   const DEFAULT_HEIGHT = 300;
@@ -114,10 +112,8 @@
     window.removeEventListener('mouseup', handleResizeEnd);
   });
 
-  // Get unique services from logs
   $: availableServices = [...new Set(logs.filter(l => l.service).map(l => l.service!))].sort();
 
-  // Enrich logs with detected levels
   $: enrichedLogs = logs.map(log => ({
     ...log,
     detectedLevel: log.type === 'error' ? 'error' as const :
@@ -126,7 +122,6 @@
     isStackTrace: isStackTraceLine(log.content),
   }));
 
-  // Log statistics
   $: logStats = {
     total: enrichedLogs.length,
     errors: enrichedLogs.filter(l => l.detectedLevel === 'error').length,
@@ -134,17 +129,13 @@
     info: enrichedLogs.filter(l => l.detectedLevel === 'info').length,
   };
 
-  // Filter logs
   $: filteredLogs = enrichedLogs.filter(log => {
-    // Service filter
     if (selectedService && log.service !== selectedService) {
       return false;
     }
-    // Level filter
     if (selectedLevel && log.detectedLevel !== selectedLevel) {
       return false;
     }
-    // Search query filter
     if (searchQuery) {
       const query = searchQuery.toLowerCase();
       const matchesContent = log.content.toLowerCase().includes(query);
@@ -156,7 +147,6 @@
     return true;
   });
 
-  // Check for new errors and send notifications
   $: {
     const latestError = enrichedLogs.filter(l => l.detectedLevel === 'error').slice(-1)[0];
     if (latestError && latestError.content !== lastNotifiedError) {

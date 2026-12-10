@@ -11,7 +11,6 @@ import (
 
 const DevrouterNetwork = "devrouter_net"
 
-// TODO: make the image configurable if needed.
 const defaultNodeImage = "node:20"
 
 const defaultEntrypoint = "web"
@@ -103,7 +102,6 @@ func buildCommand(command string) []string {
 	return []string{"sh", "-lc", trimmed}
 }
 
-// buildTraefikLabels generates Traefik labels for a service.
 func buildTraefikLabels(svc ServiceSpec, entrypoint string, tlsEnabled bool) []string {
 	labels := []string{
 		defaultTraefikEnableLabel,
@@ -112,7 +110,6 @@ func buildTraefikLabels(svc ServiceSpec, entrypoint string, tlsEnabled bool) []s
 	return append(labels, buildRouterLabels(svc.ComposeService, svc.Host, svc.Port, entrypoint, tlsEnabled)...)
 }
 
-// buildRouterLabels generates Traefik router and service labels for a single port.
 func buildRouterLabels(routerName, host string, port int, entrypoint string, tlsEnabled bool) []string {
 	labels := []string{
 		fmt.Sprintf(defaultTraefikRouterRuleLabel, routerName, host),

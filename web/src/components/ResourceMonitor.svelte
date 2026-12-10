@@ -54,7 +54,6 @@
           if (h.cpu.length > MAX_HISTORY) h.cpu.shift();
           if (h.mem.length > MAX_HISTORY) h.mem.shift();
 
-          // Check for high CPU usage
           const cpuKey = `cpu:${container.service}`;
           if (container.cpuPercent >= ALERT_PERCENT && !alertedServices.has(cpuKey)) {
             notifyHighResourceUsage(stackName || stackId, container.service, 'cpu', container.cpuPercent);
@@ -63,7 +62,6 @@
             alertedServices.delete(cpuKey);
           }
 
-          // Check for high memory usage
           const memKey = `mem:${container.service}`;
           if (container.memPercent >= ALERT_PERCENT && !alertedServices.has(memKey)) {
             notifyHighResourceUsage(stackName || stackId, container.service, 'memory', container.memPercent);

@@ -52,7 +52,6 @@ func LoadStackFromCompose(repoPath string, cfg Config, composePath string) (Stac
 			continue
 		}
 
-		// Apply overrides from config
 		var healthCheck HealthCheckConfig
 		if override, ok := cfg.Overrides[name]; ok {
 			healthCheck = override.HealthCheck

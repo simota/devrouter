@@ -122,7 +122,6 @@ func GetComposeContainers(composePath string) ([]ContainerInfo, error) {
 func getComposeContainersContext(ctx context.Context, composePath string) ([]ContainerInfo, error) {
 	psCacheMu.Lock()
 	if entry, ok := psCache[composePath]; ok {
-		// Cache for 2 seconds to avoid thundering herd on polling
 		if time.Since(entry.timestamp) < 2*time.Second {
 			psCacheMu.Unlock()
 			return entry.containers, nil

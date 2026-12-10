@@ -15,7 +15,6 @@
   let selectedMetric: 'cpu' | 'mem' = 'cpu';
   const rangeOptions = STATS_RANGES;
 
-  // Group stats by service
   $: serviceStats = groupByService(stats);
   $: services = Object.keys(serviceStats);
 

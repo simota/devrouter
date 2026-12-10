@@ -90,13 +90,11 @@ func (c WatchConfig) withRequest(req WatchConfig) WatchConfig {
 	return c
 }
 
-// WatchRule defines a pattern and action for file changes
 type WatchRule struct {
-	Pattern string `yaml:"pattern" json:"pattern"` // glob pattern like "apps/web/**/*.ts"
-	Action  string `yaml:"action" json:"action"`   // restart, restart-all, ignore
+	Pattern string `yaml:"pattern" json:"pattern"`
+	Action  string `yaml:"action" json:"action"`
 }
 
-// WatchEvent represents a file change event
 type WatchEvent struct {
 	Path          string    `json:"path"`
 	Action        string    `json:"action"` // created, modified, deleted
@@ -116,7 +114,6 @@ type WatchStatus struct {
 	Rules        []WatchRule  `json:"rules"`
 }
 
-// StackWatcher watches files for a specific stack
 type StackWatcher struct {
 	// stack is the registry record the watcher was started for. A new `up`
 	// gives the stack a new revision and the UI server restarts the watcher.
@@ -160,7 +157,6 @@ func publishWatchEvent(stackID string, event WatchEvent) {
 	}
 }
 
-// NewStackWatcher creates a new file watcher for a stack
 func NewStackWatcher(stack StackRecord, config WatchConfig) (*StackWatcher, error) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -181,7 +177,6 @@ func NewStackWatcher(stack StackRecord, config WatchConfig) (*StackWatcher, erro
 	return sw, nil
 }
 
-// Start begins watching files
 func (sw *StackWatcher) Start() error {
 	sw.mu.Lock()
 	if sw.running {
@@ -191,13 +186,11 @@ func (sw *StackWatcher) Start() error {
 	sw.running = true
 	sw.mu.Unlock()
 
-	// Add directories to watch
 	err := filepath.Walk(sw.stack.RepoPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil // Skip inaccessible paths
 		}
 		if info.IsDir() {
-			// Skip common non-source directories
 			name := info.Name()
 			if name == ".git" || name == "node_modules" || name == "vendor" ||
 				name == ".next" || name == "dist" || name == "build" ||
@@ -218,7 +211,6 @@ func (sw *StackWatcher) Start() error {
 	return nil
 }
 
-// Stop stops watching files
 func (sw *StackWatcher) Stop() {
 	sw.mu.Lock()
 	defer sw.mu.Unlock()
@@ -231,7 +223,6 @@ func (sw *StackWatcher) Stop() {
 	sw.watcher.Close()
 	sw.running = false
 
-	// Cancel pending debounce timers
 	sw.debounceMu.Lock()
 	for _, timer := range sw.debounceMap {
 		timer.Stop()
@@ -240,7 +231,6 @@ func (sw *StackWatcher) Stop() {
 	sw.debounceMu.Unlock()
 }
 
-// GetStatus returns the current watch status
 func (sw *StackWatcher) GetStatus() WatchStatus {
 	sw.mu.RLock()
 	defer sw.mu.RUnlock()
@@ -275,24 +265,20 @@ func (sw *StackWatcher) eventLoop() {
 }
 
 func (sw *StackWatcher) handleEvent(event fsnotify.Event) {
-	// Skip non-change events
 	if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename) == 0 {
 		return
 	}
 
-	// Get relative path
 	relPath, err := filepath.Rel(sw.stack.RepoPath, event.Name)
 	if err != nil {
 		relPath = event.Name
 	}
 
-	// Find matching rule
 	matchedRule := sw.findMatchingRule(relPath)
 	if matchedRule != nil && matchedRule.Action == watchActionIgnore {
 		return
 	}
 
-	// Debounce events
 	sw.debounceMu.Lock()
 	if timer, exists := sw.debounceMap[event.Name]; exists {
 		timer.Stop()
@@ -337,7 +323,6 @@ func (sw *StackWatcher) processEvent(event fsnotify.Event, relPath string, rule 
 		TargetService: targetServiceName,
 	}
 
-	// Add to history
 	sw.mu.Lock()
 	sw.events = append(sw.events, watchEvent)
 	if len(sw.events) > sw.maxEvents {
@@ -347,7 +332,6 @@ func (sw *StackWatcher) processEvent(event fsnotify.Event, relPath string, rule 
 
 	publishWatchEvent(sw.stack.ID, watchEvent)
 
-	// Execute action if rule matched
 	if rule != nil && rule.Action != "" && rule.Action != watchActionIgnore {
 		sw.executeAction(rule.Action, targetService)
 	}
@@ -385,9 +369,7 @@ func (sw *StackWatcher) executeAction(action string, target *serviceMatcher) {
 	}()
 }
 
-// matchGlob performs simple glob matching
 func matchGlob(pattern, path string) bool {
-	// Convert glob pattern to work with filepath.Match
 	// Handle ** for recursive matching
 	if strings.Contains(pattern, "**") {
 		parts := strings.Split(pattern, "**")
@@ -395,12 +377,10 @@ func matchGlob(pattern, path string) bool {
 			prefix := strings.TrimSuffix(parts[0], "/")
 			suffix := strings.TrimPrefix(parts[1], "/")
 
-			// Check if path starts with prefix
 			if prefix != "" && !strings.HasPrefix(path, prefix) {
 				return false
 			}
 
-			// Check if path ends with suffix pattern
 			if suffix != "" {
 				pathSuffix := path
 				if prefix != "" {
@@ -419,12 +399,10 @@ func matchGlob(pattern, path string) bool {
 		return true
 	}
 
-	// Try matching against basename
 	matched, _ = filepath.Match(pattern, filepath.Base(path))
 	return matched
 }
 
-// GetStackWatcher returns an existing watcher for a stack
 func GetStackWatcher(stackID string) *StackWatcher {
 	watcherRegistryMu.RLock()
 	defer watcherRegistryMu.RUnlock()
@@ -547,8 +525,8 @@ func (wr *watchReconciler) reconcile(reg Registry) {
 	}
 }
 
-// reconcileStackWatcher decides and applies one stack's watcher under the
-// registry lock, so a concurrent stop or start request is not overwritten
+// reconcileStackWatcher decides and applies one stack's watcher under
+// watcherRegistryMu, so a concurrent stop or start request is not overwritten
 // with a decision based on an older state.
 func reconcileStackWatcher(stack StackRecord) error {
 	cfg, err := LoadStackConfig(stack)
@@ -573,7 +551,6 @@ func reconcileStackWatcher(stack StackRecord) error {
 	return startWatchingLocked(stack, config)
 }
 
-// StopWatching stops file watching for a stack
 func StopWatching(stackID string) {
 	watcherRegistryMu.Lock()
 	defer watcherRegistryMu.Unlock()
@@ -587,7 +564,6 @@ func stopWatchingLocked(stackID string) {
 	}
 }
 
-// GetWatchStatus returns the watch status for a stack
 func GetWatchStatus(stackID string) *WatchStatus {
 	watcherRegistryMu.RLock()
 	watcher := watcherRegistry[stackID]
@@ -630,7 +606,6 @@ func StreamWatchEvents(stackID string) (<-chan WatchEvent, func()) {
 	return ch, cleanup
 }
 
-// WatchEventJSON returns watch event as JSON bytes
 func WatchEventJSON(event WatchEvent) []byte {
 	data, _ := json.Marshal(event)
 	return data
