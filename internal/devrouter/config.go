@@ -1,10 +1,12 @@
 package devrouter
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"gopkg.in/yaml.v3"
 )
@@ -80,6 +82,42 @@ func LoadConfig(repoPath, configPath string) (Config, string, error) {
 		cfg.Defaults.Env = defaultCfg.Defaults.Env
 	}
 	return cfg, configPath, nil
+}
+
+var unknownFieldRe = regexp.MustCompile(`line (\d+): field (\S+) not found in type devrouter\.(\w+)`)
+
+// unknownConfigKeys lists the keys of a devrouter.yaml that no Config field
+// reads. LoadConfig ignores them so that older files keep working; up and
+// doctor report them because a misspelled key otherwise has no effect.
+func unknownConfigKeys(data []byte) []string {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	var cfg Config
+	err := decoder.Decode(&cfg)
+	var typeErr *yaml.TypeError
+	if !errors.As(err, &typeErr) {
+		return nil
+	}
+	keys := []string{}
+	for _, message := range typeErr.Errors {
+		if m := unknownFieldRe.FindStringSubmatch(message); m != nil {
+			keys = append(keys, fmt.Sprintf("line %s: unknown key %q (in %s)", m[1], m[2], m[3]))
+		}
+	}
+	return keys
+}
+
+// ConfigWarnings describes the keys of the devrouter.yaml at configPath that
+// have no effect. It returns nil for an empty or unreadable path.
+func ConfigWarnings(configPath string) []string {
+	if configPath == "" {
+		return nil
+	}
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		return nil
+	}
+	return unknownConfigKeys(data)
 }
 
 // LoadStackConfig reads the configuration a registered stack was started with.

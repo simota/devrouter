@@ -3,7 +3,11 @@ package main
 import (
 	"flag"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 
 	"devrouter/internal/devrouter"
@@ -156,5 +160,70 @@ func TestParseArgsAcceptsFlagsAfterPositional(t *testing.T) {
 				t.Fatalf("positional=%v stats=%v range=%s", positional, *stats, *rangeStr)
 			}
 		})
+	}
+}
+
+func captureUsage(t *testing.T) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	usage()
+	os.Stdout = stdout
+	w.Close()
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// The README command table documents the same commands as `devrouter help`.
+func TestREADMECommandTableMatchesUsage(t *testing.T) {
+	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	commandName := func(line string) string {
+		fields := strings.Fields(line)
+		if len(fields) > 2 && fields[1] == "daemon" {
+			return "daemon " + strings.Split(fields[2], "|")[0]
+		}
+		return fields[1]
+	}
+	documented := map[string]bool{}
+	rowRe := regexp.MustCompile("^\\| `(devrouter [^`]+)`")
+	for _, line := range strings.Split(string(readme), "\n") {
+		if m := rowRe.FindStringSubmatch(line); m != nil {
+			documented[commandName(m[1])] = true
+		}
+	}
+	used := map[string]bool{}
+	for _, line := range strings.Split(captureUsage(t), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "devrouter ") || strings.HasPrefix(line, "devrouter -") {
+			continue
+		}
+		name := commandName(line)
+		used[name] = true
+		if name == "daemon up" {
+			used["daemon down"] = true // usage writes "daemon up|down"
+		}
+	}
+	for name := range used {
+		if !documented[name] {
+			t.Errorf("command %q is in the usage but not in the README command table", name)
+		}
+	}
+	for name := range documented {
+		if !used[name] {
+			t.Errorf("README documents %q, which the usage does not list", name)
+		}
+	}
+	if len(used) < 10 {
+		t.Fatalf("parsed only %d commands from the usage: %v", len(used), used)
 	}
 }

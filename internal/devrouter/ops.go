@@ -53,6 +53,7 @@ func Up(repoPath string, opts UpOptions) (StackRecord, []string, error) {
 	if err != nil {
 		return StackRecord{}, nil, err
 	}
+	warnings = append(ConfigWarnings(configPath), warnings...)
 	source := "compose"
 	if composePath == "" {
 		source = "generated"
