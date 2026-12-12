@@ -51,6 +51,7 @@ test:
 
 # Run linters
 lint:
+	@out=$$(gofmt -l cmd internal); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 	go vet ./...
 	cd web && pnpm run check
 
