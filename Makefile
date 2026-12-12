@@ -1,4 +1,4 @@
-.PHONY: all build build-frontend build-go clean dev install test lint help
+.PHONY: all build build-frontend build-go clean dev install test lint verify help
 
 # Version info
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
@@ -51,8 +51,13 @@ test:
 
 # Run linters
 lint:
+	@out=$$(gofmt -l cmd internal); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 	go vet ./...
 	cd web && pnpm run check
+
+# Run the checks for the changed files (scripts/verify --all for every check)
+verify:
+	scripts/verify
 
 # Help
 help:
@@ -65,3 +70,4 @@ help:
 	@echo "  make dev            - Run frontend dev server"
 	@echo "  make test           - Run all tests"
 	@echo "  make lint           - Run linters"
+	@echo "  make verify         - Run the checks for the changed files"

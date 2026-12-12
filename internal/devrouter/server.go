@@ -142,21 +142,16 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		// CSP allows:
-		// - Scripts from self
-		// - Styles from self, unsafe-inline (needed for Svelte transitions), and Google Fonts
-		// - Fonts from self and Google Fonts (gstatic)
-		// - Images from self and data URIs (SVGs)
-		// - Connect to self and WebSockets
+		// Svelte transitions need style-src 'unsafe-inline'.
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:;")
-		// Permissions-Policy disables powerful features that are not used
 		w.Header().Set("Permissions-Policy", "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()")
 		next.ServeHTTP(w, r)
 	})
 }
 
-// validateOrigin validates the Origin URL and ensures no vulnerable IPv4 brackets are used
-// See GO-2025-4010: insufficient validation of bracketed IPv6 hostnames
+// validateOrigin parses an Origin header and rejects a bracketed host that is
+// not an IPv6 address, which url.Parse accepts on Go versions without the
+// GO-2025-4010 fix.
 func validateOrigin(origin string) (*url.URL, bool) {
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" {

@@ -30,7 +30,6 @@ func TestSecurityHeaders(t *testing.T) {
 		}
 	}
 
-	// Verify Content-Security-Policy
 	csp := rr.Header().Get("Content-Security-Policy")
 	if csp == "" {
 		t.Error("Security header Content-Security-Policy missing")
@@ -52,7 +51,6 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func containsDirective(csp, directive string) bool {
-	// Simple check, robust enough for this test
 	return strings.Contains(csp, directive)
 }
 
@@ -118,8 +116,6 @@ func TestCSRFProtection(t *testing.T) {
 }
 
 func TestWebSocketCheckOrigin(t *testing.T) {
-	// The upgrader variable is package-level in ws_handlers.go
-	// We can test the CheckOrigin function directly
 
 	checkOrigin := upgrader.CheckOrigin
 

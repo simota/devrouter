@@ -305,7 +305,6 @@ func checkServiceHealth(svc ServiceRecord, containerStates map[string]string) Se
 		}
 		status.Status = "unhealthy"
 	} else {
-		// Default: 200-399 is healthy
 		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
 			status.Status = "healthy"
 		} else {

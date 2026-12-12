@@ -365,7 +365,7 @@ Use `devrouter doctor` to diagnose common configuration issues.
 ```
 +----------------------------------------------------------+
 |           devrouter CLI (cmd/devrouter)                  |
-|  up | down | ls | logs | open | init | exec | doctor     |
+|  subcommands call internal/devrouter (ops.go, doctor.go)|
 +----+-----------------------------------------------------+
      |
      v (starts daemon if needed)
