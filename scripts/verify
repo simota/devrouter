@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# Runs the checks that cover the working tree's changes and records the result
+# for the exact tree content, so a later change makes the result stale.
+#
+#   scripts/verify            checks for files changed against the base
+#   scripts/verify --all      every check
+#   scripts/verify --status   is the current tree verified? (runs nothing)
+#   scripts/verify --hook     Claude Code Stop hook: block once if unverified
+#
+# The base is the upstream branch when there is one, otherwise HEAD.
+# Exit status: 0 pass, 1 a check failed, 3 a check could not run, 4 stale.
+set -u
+root=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "verify: not in a git repository" >&2; exit 3; }
+cd "$root" || exit 3
+state=.verify
+mkdir -p "$state"
+
+base_ref() {
+  git rev-parse --verify --quiet '@{upstream}' >/dev/null 2>&1 && { echo '@{upstream}'; return; }
+  git rev-parse --verify --quiet HEAD >/dev/null && { echo HEAD; return; }
+  git hash-object -t tree /dev/null # no commits yet: the empty tree
+}
+
+# Hash of the working tree as `git add -A` would record it (untracked files
+# included, ignored files excluded), without touching the real index.
+tree_hash() {
+  local idx
+  idx=$(mktemp)
+  cp "$(git rev-parse --git-dir)/index" "$idx" 2>/dev/null || rm -f "$idx"
+  GIT_INDEX_FILE=$idx git add -A . >/dev/null 2>&1
+  GIT_INDEX_FILE=$idx git write-tree
+  rm -f "$idx"
+}
+
+changed_files() {
+  { git diff --name-only "$(base_ref)" -- .; git ls-files --others --exclude-standard; } | sort -u
+}
+
+status_line() { [ -f "$state/last" ] && cat "$state/last"; }
+
+mode=changed
+case "${1:-}" in
+  --all) mode=all ;;
+  --status|--hook) mode=${1#--} ;;
+  "") ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
+
+if [ "$mode" = status ] || [ "$mode" = hook ]; then
+  [ "$mode" = hook ] && input=$(cat)
+  if [ "$mode" = hook ] && printf '%s' "$input" | grep -q '"stop_hook_active": *true'; then
+    exit 0
+  fi
+  current=$(tree_hash)
+  last=$(status_line)
+  if [ -z "$(changed_files)" ]; then
+    [ "$mode" = status ] && echo "verify: no changes against $(base_ref)"
+    exit 0
+  fi
+  case "$last" in
+    "PASS $current"*) [ "$mode" = status ] && echo "verify: PASS for the current tree"; exit 0 ;;
+  esac
+  if [ -n "$last" ]; then
+    why="the last result (${last%% *}) is for a different tree"
+    case "$last" in *" $current"*) why="the last result for this tree is ${last%% *}" ;; esac
+  else
+    why="it has not been run"
+  fi
+  msg="Changed files have not passed scripts/verify: $why. Run scripts/verify and fix what it reports; if a check cannot run here, say so in your answer instead of reporting the work as verified."
+  if [ "$mode" = hook ]; then
+    printf '{"decision":"block","reason":"%s"}\n' "$msg"
+    exit 0
+  fi
+  echo "verify: STALE - $why"
+  exit 4
+fi
+
+files=$(changed_files)
+want_go=0 want_web=0
+if [ "$mode" = all ] || [ -z "$files" ]; then
+  want_go=1 want_web=1
+else
+  while IFS= read -r f; do
+    case "$f" in
+      web/*) want_web=1 ;;
+      *.go|go.mod|go.sum|README.md|prompts/*) want_go=1 ;;
+      Makefile|.github/*|scripts/*) want_go=1 want_web=1 ;;
+    esac
+  done <<EOF
+$files
+EOF
+fi
+
+overall=PASS
+summary=""
+# run <name> <command...>: full output goes to .verify/<name>.log; on failure
+# the lines that name a failure are shown, with the log path for the rest.
+run() {
+  local name=$1; shift
+  local log="$state/$name.log" start end rc
+  start=$(date +%s)
+  "$@" >"$log" 2>&1
+  rc=$?
+  end=$(date +%s)
+  if [ $rc -eq 0 ]; then
+    echo "PASS  $name ($((end - start))s)"
+    summary="$summary $name=pass"
+  else
+    echo "FAIL  $name ($((end - start))s, exit $rc) - full log: $log"
+    local lines
+    lines=$(wc -l <"$log" | tr -d ' ')
+    if [ "$lines" -le 40 ]; then
+      sed 's/^/      /' "$log"
+    else
+      grep -nE -- '--- FAIL|^FAIL|FAIL:|panic:|Error|error|\.go:[0-9]+:|\.ts:[0-9]+|\.svelte:[0-9]+|✗|×|AssertionError|Expected|Received' "$log" | head -40 | sed 's/^/      /'
+      echo "      (lines that name failures; all $lines lines are in $log)"
+    fi
+    summary="$summary $name=fail"
+    overall=FAIL
+  fi
+}
+not_run() {
+  echo "NOT RUN  $1 - $2"
+  summary="$summary $1=not-run"
+  [ "$overall" = PASS ] && overall=INCOMPLETE
+}
+skip() { echo "SKIP  $1 - $2"; summary="$summary $1=skip"; }
+
+gofmt_check() {
+  local out
+  out=$(gofmt -l cmd internal)
+  [ -z "$out" ] && return 0
+  echo "gofmt would reformat (run gofmt -w on them):"; echo "$out"; return 1
+}
+
+before=$(tree_hash)
+if [ $want_go = 1 ]; then
+  if command -v go >/dev/null 2>&1; then
+    run gofmt gofmt_check
+    run go-vet go vet ./...
+    run go-test go test ./...
+  else
+    not_run go "go is not installed"
+  fi
+else
+  skip go "no Go, README or prompt changes"
+fi
+if [ $want_web = 1 ]; then
+  if [ ! -d web/node_modules ]; then
+    not_run web "web/node_modules is missing; run: (cd web && pnpm install --frozen-lockfile)"
+  else
+    run web-check pnpm --dir web run check
+    run web-test pnpm --dir web run test
+  fi
+else
+  skip web "no web/ changes"
+fi
+
+after=$(tree_hash)
+if [ "$before" != "$after" ]; then
+  echo "verify: files changed while checks ran; result not recorded"
+  exit 4
+fi
+echo "$overall $after$summary" >"$state/last"
+echo "verify: $overall (tree ${after:0:12}; scope: $([ "$mode" = all ] && echo all || echo "changes against $(base_ref)"))"
+case $overall in PASS) exit 0 ;; FAIL) exit 1 ;; *) exit 3 ;; esac

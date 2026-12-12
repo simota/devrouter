@@ -1,4 +1,4 @@
-.PHONY: all build build-frontend build-go clean dev install test lint help
+.PHONY: all build build-frontend build-go clean dev install test lint verify help
 
 # Version info
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
@@ -55,6 +55,10 @@ lint:
 	go vet ./...
 	cd web && pnpm run check
 
+# Run the checks for the changed files (scripts/verify --all for every check)
+verify:
+	scripts/verify
+
 # Help
 help:
 	@echo "Available targets:"
@@ -66,3 +70,4 @@ help:
 	@echo "  make dev            - Run frontend dev server"
 	@echo "  make test           - Run all tests"
 	@echo "  make lint           - Run linters"
+	@echo "  make verify         - Run the checks for the changed files"
