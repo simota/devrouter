@@ -15,13 +15,11 @@ func TestRequestSizeLimit(t *testing.T) {
 	cfg := ServerConfig{Addr: ":8080"}
 	s := NewServer(cfg)
 
-	// Let's create a temporary registry file.
 	tmpDir := t.TempDir()
 	origHome := os.Getenv("HOME")
 	os.Setenv("HOME", tmpDir)
 	defer os.Setenv("HOME", origHome)
 
-	// Create a dummy stack
 	reg := Registry{
 		Version: 1,
 		Stacks: []StackRecord{
@@ -38,7 +36,6 @@ func TestRequestSizeLimit(t *testing.T) {
 
 	handler := s.setupRoutes()
 
-	// Create a large body (2MB)
 	largeBody := `{"stack": "` + strings.Repeat("a", 2*1024*1024) + `"}`
 
 	req, _ := http.NewRequest("POST", "/api/stacks/test-stack/init/preview", bytes.NewBufferString(largeBody))
@@ -53,7 +50,6 @@ func TestRequestSizeLimit(t *testing.T) {
 		t.Errorf("Expected status 400 Bad Request for large body, got %d. Body: %s", rr.Code, rr.Body.String())
 	}
 
-	// Check if the error message indicates body size issue
 	// Note: The error message from json.Decode() wrapped by MaxBytesReader is usually
 	// "http: request body too large"
 	expectedError := "request body too large"
@@ -71,7 +67,6 @@ func TestEnvRedaction(t *testing.T) {
 	os.Setenv("HOME", tmpDir)
 	defer os.Setenv("HOME", origHome)
 
-	// Create a docker-compose.yml with secrets
 	composeContent := `
 services:
   db:
@@ -88,7 +83,6 @@ services:
 		t.Fatalf("Failed to write compose file: %v", err)
 	}
 
-	// Create stack record
 	reg := Registry{
 		Version: 1,
 		Stacks: []StackRecord{
@@ -119,7 +113,6 @@ services:
 		t.Fatalf("Failed to parse response: %v", err)
 	}
 
-	// Helper to find env value
 	findEnv := func(name string) string {
 		for _, item := range resp.Env {
 			if item.Name == name {
@@ -129,7 +122,6 @@ services:
 		return ""
 	}
 
-	// Verify sensitive values are redacted
 	val := findEnv("POSTGRES_PASSWORD")
 	if val != "[REDACTED]" {
 		t.Errorf("POSTGRES_PASSWORD expected [REDACTED], got %q", val)
@@ -150,7 +142,6 @@ services:
 		t.Errorf("SESSION_SECRET expected [REDACTED], got %q", val)
 	}
 
-	// Verify non-sensitive values are NOT redacted
 	val = findEnv("NORMAL_VAR")
 	if val != "safe_value" {
 		t.Errorf("NORMAL_VAR should be 'safe_value', got %q", val)

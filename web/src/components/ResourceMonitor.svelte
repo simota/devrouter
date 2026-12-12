@@ -42,7 +42,6 @@
         stats = data.containers || [];
         lastUpdate = new Date();
 
-        // Update history and check for high resource usage
         for (const container of stats) {
           let h = history.get(container.service);
           if (!h) {

@@ -123,7 +123,6 @@ class NotificationManager {
         requireInteraction: options.requireInteraction ?? false,
       });
 
-      // Auto-close after 5 seconds unless requireInteraction is true
       if (!options.requireInteraction) {
         setTimeout(() => notification.close(), 5000);
       }

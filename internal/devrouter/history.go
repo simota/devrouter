@@ -200,7 +200,6 @@ func LoadEvents(stackID string, since time.Time) ([]HistoryEvent, error) {
 		return nil, fmt.Errorf("read events file: %w", err)
 	}
 
-	// Sort by timestamp descending (newest first)
 	sort.Slice(events, func(i, j int) bool {
 		return events[i].Timestamp > events[j].Timestamp
 	})
